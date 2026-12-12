@@ -43,7 +43,7 @@
 ## 🛠️ Installation
 
 ### Option 1: fnOS App Center (Recommended)
-1. Download the latest `micam_x.x.x_amd64.fpk` from the [Releases](../../releases) tab.
+1. Download the matching [release](https://github.com/AmigaMeow/micam/releases/latest). Choose `amd64.fpk` for Intel or AMD and `arm64.fpk` for 64-bit ARM. Back up any custom web files before upgrading.
 2. In your fnOS desktop interface, open **App Center** → **Manual Install** → Upload the `.fpk`.
 3. Open MiCam, log in with the Mi Home QR code scanner, and go to **Settings → System** to automatically fetch the official streaming component in one click.
 
@@ -51,7 +51,8 @@
 ```bash
 git clone https://github.com/AmigaMeow/micam.git
 cd micam
-bash build/build-fnos.sh
+bash build/build-fnos.sh amd64
+bash build/build-fnos.sh arm64
 ```
 
 ---

@@ -727,6 +727,14 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 		Type:  r.URL.Query().Get("type"),
 		Limit: limit,
 	}
+	if raw := r.URL.Query().Get("date"); raw != "" {
+		date, err := time.ParseInLocation("2006-01-02", raw, time.Local)
+		if err != nil {
+			writeErr(w, 400, "日期格式应为 YYYY-MM-DD")
+			return
+		}
+		q.Date = date
+	}
 	list := s.eventStore.Query(q)
 
 	// 动态关联录像片段（修复未显式绑定 recFile 的实时告警事件）
@@ -825,7 +833,7 @@ func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 	//    全新用户一台摄像头都没有时，首页显示
 	//    「所有摄像头离线，请检查网络或电源」——
 	//    这会让人以为设备坏了，而不是「还没添加」。
-	statusText := "一切正常，家中当前安全。"
+	statusText := "所有摄像头在线"
 	if len(camList) == 0 {
 		// 一台设备都没有：区分「没登录」和「登录了但账号下没摄像头」
 		if len(s.store.AllSessions()) == 0 {

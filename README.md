@@ -87,8 +87,14 @@ flowchart TD
 
 ## 🚀 安装与使用
 
+### 0.41.45 界面与升级提示
+
+实时监控支持悬浮导航和底部机位切换。桌面默认填充画面，可能裁切边缘。需要查看完整画幅时，打开右上角的更多菜单，选择「比例 适应」。当前 MJPEG 实时流没有音轨。
+
+升级会替换插件自带的网页。使用自定义界面时请先备份改动。录像清理现在要求明确指定时间范围，调用接口时请提供有效的 `days` 或兼容参数 `keepDays`。
+
 ### 方式一：飞牛应用中心手动安装（推荐）
-1. 前往本仓库 [Releases 页面](../../releases) 下载最新的 `micam_x.x.x_amd64.fpk`。
+1. 在 [Releases](https://github.com/AmigaMeow/micam/releases/latest) 下载与 NAS 处理器匹配的安装包。Intel 和 AMD 选 `amd64.fpk`，64 位 ARM 选 `arm64.fpk`。
 2. 打开飞牛 NAS 桌面 → 进入 **应用中心** → 点击右上角 **手动安装** → 上传 `.fpk` 文件。
 3. 安装完成后打开 MiCam：
    - 使用 **米家 App 扫码授权** 即可完成登录。
@@ -101,9 +107,10 @@ git clone https://github.com/AmigaMeow/micam.git
 cd micam
 
 # 2. 编译并打包 fnOS 插件
-bash build/build-fnos.sh
+bash build/build-fnos.sh amd64
+bash build/build-fnos.sh arm64
 
-# 产物位于 dist/micam_<version>_amd64.fpk
+# 产物位于 dist/micam_<version>_<arch>.fpk
 ```
 
 ---

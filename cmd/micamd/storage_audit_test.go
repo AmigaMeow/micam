@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 
@@ -420,5 +421,71 @@ func TestLogRotationCap(t *testing.T) {
 	}
 	if fi.Size() >= maxLogFileSize {
 		t.Fatalf("expected active log size reset below maxLogFileSize, got %d", fi.Size())
+	}
+}
+
+func TestCleanupRejectsInvalidScope(t *testing.T) {
+	s, _ := newTestServer(t)
+	original := makeRecFile(t, s.recRoot(), "camA", "2026-10-01", "20261001_010000_0.mkv", 2048, 10*24*time.Hour)
+	for _, body := range []string{"", "{}", "null", "{", `{"days":-2}`, `{"days":0.4}`, `{"days":"?"}`, `{"days":3,"keepDays":7}`, `{"days":"all"}{}`, `{"days":7,"devce":"A"}`} {
+		rec := httptest.NewRecorder()
+		s.handleRecordCleanup(rec, httptest.NewRequest(http.MethodPost, "/api/recordings/cleanup", bytes.NewBufferString(body)))
+		if rec.Code != 400 {
+			t.Errorf("input %q HTTP %d", body, rec.Code)
+		}
+		if _, err := os.Stat(original); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestPreviewPoolScopeAndCameraIdentity(t *testing.T) {
+	root, extra := t.TempDir(), t.TempDir()
+	s, _ := newTestServer(t, root, extra)
+	for i, cam := range []string{"A", "B", "C"} {
+		makeRecFile(t, []string{root, root, extra}[i], cam, "2026-10-01", "20261001_010000_0.mkv", 4096, 10*24*time.Hour)
+	}
+	for _, tc := range []struct {
+		url     string
+		handler http.HandlerFunc
+		field   string
+		want    int
+	}{
+		{"/api/storage/cleanup-preview?days=7&allPools=false", s.handleCleanupPreview, "fileCount", 2},
+		{"/api/storage/cleanup-preview?days=7&allPools=true", s.handleCleanupPreview, "fileCount", 3},
+		{"/api/recordings/dates", s.handleRecDates, "dates", 3},
+		{"/api/recordings/list", s.handleRecList, "count", 3},
+	} {
+		rec := httptest.NewRecorder()
+		tc.handler(rec, httptest.NewRequest(http.MethodGet, tc.url, nil))
+		var data map[string]any
+		if err := json.Unmarshal(rec.Body.Bytes(), &data); err != nil {
+			t.Fatal(err)
+		}
+		got := 0
+		if tc.field == "dates" {
+			for _, day := range data["dates"].([]any) {
+				got += int(day.(map[string]any)["count"].(float64))
+			}
+		} else {
+			got = int(data[tc.field].(float64))
+		}
+		if got != tc.want {
+			t.Errorf("%s got %d, want %d", tc.url, got, tc.want)
+		}
+	}
+}
+
+func TestReplayEventsSingleDay(t *testing.T) {
+	s, _ := newTestServer(t)
+	then := time.Now().AddDate(0, 0, -12)
+	for i, ts := range []time.Time{then, time.Now()} {
+		s.eventStore.Add(event.Event{ID: strconv.Itoa(i), Time: ts.Format("2006-01-02 15:04:05"), Type: "person", RecFile: "sample.mkv"})
+	}
+	rec := httptest.NewRecorder()
+	s.handleEvents(rec, httptest.NewRequest(http.MethodGet, "/api/events?date="+then.Format("2006-01-02"), nil))
+	var resp struct{ Events []event.Event }
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil || len(resp.Events) != 1 || resp.Events[0].ID != "0" {
+		t.Fatalf("unexpected history: %s", rec.Body)
 	}
 }

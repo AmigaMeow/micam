@@ -17,19 +17,19 @@
 
 /* ---------- 亮色（飞牛宿主为浅色时）---------- */
 :root, .light {
-  --bg:            #f6f8fa;
-  --surface-1:     #ffffff;
-  --surface-2:     #f6f8fa;
-  --surface-3:     #eef1f4;
-  --surface-hover: #eaeef2;
+  --bg:            #f1f3ed;
+  --surface-1:     #fffef9;
+  --surface-2:     #f1f3ed;
+  --surface-3:     #e6ebe3;
+  --surface-hover: #dee7d9;
 
-  --border:        #d0d7de;
-  --border-subtle: #e4e8ed;
-  --border-strong: #afb8c1;
+  --border:        #c4cfc4;
+  --border-subtle: #dce3d8;
+  --border-strong: #9cae9d;
 
-  --text:           #1f2328;
-  --text-secondary: #59636e;
-  --text-muted:     #818b98;
+  --text:           #162e24;
+  --text-secondary: #456153;
+  --text-muted:     #566c60;
 
   /* 兼容别名：app.js 有 16 处内联样式用 var(--text-3)。
      ⚠️ 这三个别名原先**只加在 .dark 里**（2026-09-17 引入时漏了亮色），
@@ -47,9 +47,9 @@
   --brand-subtle:   var(--accent-soft);
   --primary-color:  var(--accent);
 
-  --accent:       #3b82f6;
-  --accent-hover: #2563eb;
-  --accent-soft:  rgba(59, 130, 246, .12);
+  --accent:       #246244;
+  --accent-hover: #143c2e;
+  --accent-soft:  rgba(42, 92, 61, .11);
 
   --online:  #16a34a;
   --warning: #d97706;
@@ -64,19 +64,19 @@
 
 /* ---------- 暗色（Haven 默认，对齐效果图）---------- */
 .dark {
-  --bg:            #0e1116;
-  --surface-1:     #12171e;
-  --surface-2:     #161b22;
-  --surface-3:     #1b212a;
-  --surface-hover: #202732;
+  --bg:            #081710;
+  --surface-1:     #11251c;
+  --surface-2:     #193126;
+  --surface-3:     #263d30;
+  --surface-hover: #2e4839;
 
-  --border:        #2a313c;
-  --border-subtle: #202730;
-  --border-strong: #394352;
+  --border:        #385142;
+  --border-subtle: #263f32;
+  --border-strong: #59735e;
 
-  --text:           #e6edf3;
-  --text-secondary: #8b949e;
-  --text-muted:     #6e7681;
+  --text:           #fbf9ee;
+  --text-secondary: #c8d2c5;
+  --text-muted:     #99ae9d;
 
   /* 兼容别名：代码里有 48 处用 --text-2 / --text-3，
      这两个变量从未定义过（声明无效 -> 颜色继承父级）。
@@ -92,20 +92,20 @@
   --brand-subtle:   var(--accent-soft);
   --primary-color:  var(--accent);
 
-  --accent:       #3b82f6;
-  --accent-hover: #4d8df7;
-  --accent-soft:  rgba(59, 130, 246, .16);
+  --accent:       #e9c994;
+  --accent-hover: #f3deaf;
+  --accent-soft:  rgba(226, 193, 132, .13);
 
-  --online:  #22c55e;
-  --warning: #f59e0b;
-  --danger:  #ef4444;
+  --online:  #78d59d;
+  --warning: #ffbb60;
+  --danger:  #fb6e77;
 
   /* ======================================================================
      语义色规则（2026-10-12 确立，全项目唯一权威）
      ----------------------------------------------------------------------
      用户反馈「颜色太随意、没有规则」。以下是硬性约定，改样式前先读：
 
-       --accent  蓝  **只**表示「可交互 / 品牌 / 选中 / 进度」
+       --accent  品牌色  **只**表示「可交互 / 品牌 / 选中 / 进度」
                      禁止用来表示任何设备或运行状态。
        --online  绿  **只**表示「在线 / 正常 / 成功」。
        --warning 橙  **只**表示「需要你注意，但还没坏」
@@ -126,7 +126,7 @@
   --shadow-md: 0 3px 6px rgba(0, 0, 0, .4), 0 1px 2px rgba(0, 0, 0, .3);
   --shadow-lg: 0 10px 30px rgba(0, 0, 0, .55), 0 2px 8px rgba(0, 0, 0, .4);
 
-  --scrollbar-thumb: #30363d;
+  --scrollbar-thumb: #405546;
 }
 
 /* ---------- 与主题无关的令牌 ---------- */
@@ -165,9 +165,9 @@
 
   /* 圆角 */
   --radius-sm: 6px;
-  --radius-md: 8px;
-  --radius-lg: 10px;
-  --radius-xl: 12px;
+  --radius-md: 10px;
+  --radius-lg: 13px;
+  --radius-xl: 17px;
 
   /* ======================================================================
      卡片规范（2026-10-12 确立）
@@ -210,18 +210,18 @@
            -> radius-sm 或 radius-md
 
      原则：**靠背景色阶分层，不靠描边**。
-       bg(#0e1116) < surface-1(#12171e) < surface-2(#161b22) < surface-3(#1b212a)
+       bg(#081710) < surface-1(#11251c) < surface-2(#193126) < surface-3(#263d30)
        描边只用于「需要强调」或「边界不清」的地方。
      ====================================================================== */
 
   /* 动效 */
   --duration-fast:   120ms;
-  --duration-normal: 180ms;
-  --ease-out: cubic-bezier(.2, .8, .2, 1);
+  --duration-normal: 230ms;
+  --ease-out: cubic-bezier(.2, .75, .24, 1);
 
   /* 布局 */
   --sider-w:      232px;
-  --topbar-h:     56px;
+  --topbar-h:     70px;
   --content-max:  1400px;
 
   /* 图标尺寸 */
@@ -249,7 +249,7 @@
   --popover-foreground: var(--text);
 
   --primary: var(--accent);
-  --primary-foreground: #ffffff;
+  --primary-foreground: #fffef9;
 
   --secondary: var(--surface-3);
   --secondary-foreground: var(--text);
@@ -258,20 +258,20 @@
   --muted-foreground: var(--text-secondary);
 
   /* 注意：Basecoat 的 --accent 语义是「浅色强调底」，
-     但 Haven 规范把它定义为品牌蓝。这里保持 Haven 语义 ——
+     但 Haven 规范把它定义为品牌色。这里保持 Haven 语义 ——
      Basecoat 只用它生成 Tailwind 工具类，我们不用那些类，无影响。 */
   --accent-foreground: var(--text);
 
   --destructive: var(--danger);
 
-  --border: var(--border);
+
   --input: var(--border-strong);
   --ring: var(--accent);
 
   --sidebar: var(--surface-1);
   --sidebar-foreground: var(--text);
   --sidebar-primary: var(--accent);
-  --sidebar-primary-foreground: #ffffff;
+  --sidebar-primary-foreground: #fffef9;
   --sidebar-accent: var(--surface-hover);
   --sidebar-accent-foreground: var(--text);
   --sidebar-border: var(--border);
@@ -281,9 +281,9 @@
      我们直接覆盖那三个，让 Haven 的圆角生效 */
   --radius: var(--radius-lg);
   --radius-sm: 6px;
-  --radius-md: 8px;
-  --radius-lg: 10px;
-  --radius-xl: 12px;
+  --radius-md: 10px;
+  --radius-lg: 13px;
+  --radius-xl: 17px;
 
   /* 字号：Basecoat 用 rem，我们改成 Haven 的 px 尺度 */
   --text-xs: 11px;
@@ -297,5 +297,28 @@
                "Microsoft YaHei", "Helvetica Neue", Arial, sans-serif;
 
   /* 滚动条 */
-  --scrollbar-thumb: #30363d;
+  --scrollbar-thumb: #405546;
+}
+
+
+/* Forest glass and champagne details */
+:root, .light {
+  --rim: #ffffffd9; --panel-top:#fffef9; --panel-base:#f8faf5; --recess:#e9efe5;
+  --gold:#895c22; --ink:#f9f9ef; --rail:#e5ecdf; --rail-end:#cfded0;
+  --primary-fill:linear-gradient(175deg,#346b50,#17432f);
+  --panel-depth:inset 0 1px var(--rim),0 2px 3px #16362309,0 15px 26px -17px #11351b46;
+  --key-depth:inset 0 1px var(--rim),0 1px 2px #12351d20;
+  --panel-fill:linear-gradient(152deg,var(--panel-top),var(--panel-base) 95%);
+  --selected:linear-gradient(160deg,#315d48,#153d2a);
+  --selected-text:#fff2d5;
+}
+.dark {
+  --rim:#e2edca17; --panel-top:#182e22; --panel-base:#0f2119; --recess:#081911;
+  --gold:#f1d29b; --ink:#192517; --rail:#0a1c14; --rail-end:#10271c;
+  --primary-fill:linear-gradient(170deg,#f9dfae,#d5ad70);
+  --panel-depth:inset 0 1px var(--rim),0 1px 2px #0007,0 16px 24px -15px #0009;
+  --key-depth:inset 0 1px #fff8dc1f,0 2px 4px #0004;
+  --panel-fill:linear-gradient(155deg,var(--panel-top),var(--panel-base) 95%);
+  --selected:linear-gradient(156deg,#40543a,#223c29 86%);
+  --selected-text:#ffe3af;
 }

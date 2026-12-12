@@ -20,7 +20,8 @@ if [ -z "$GO" ] || [ ! -x "$GO" ]; then
     GO=/usr/local/go/bin/go
   fi
 fi
-export GOPROXY=https://goproxy.cn,direct
+export COPYFILE_DISABLE=1
+export GOPROXY="${GOPROXY:-$("$GO" env GOPROXY)}"
 
 echo "==> 清理与准备"
 rm -rf "$STAGE"
@@ -29,7 +30,7 @@ mkdir -p "$STAGE" "$DIST"
 echo "==> 编译最新前端（组装单一静态文件 index.html）"
 node "$ROOT/build/assemble-web.js"
 
-echo "==> 交叉编译后端（linux/$TARGET_ARCH）版本 $VERSION"
+echo "==> 交叉编译后端（linux/${TARGET_ARCH}）版本 $VERSION"
 APP_DIR="$STAGE/app_root"
 mkdir -p "$APP_DIR/server"
 CGO_ENABLED=0 GOOS=linux GOARCH="$TARGET_ARCH" \
@@ -37,10 +38,10 @@ CGO_ENABLED=0 GOOS=linux GOARCH="$TARGET_ARCH" \
   -o "$APP_DIR/server/micamd" "$ROOT/cmd/micamd"
 
 # 校验版本（同架构可执行，跨架构跳过本地执行）
-if [ "$TARGET_ARCH" = "amd64" ] && [ "$(uname -m)" = "x86_64" ]; then
+if [ "$(uname -s)" = Linux ] && [ "$TARGET_ARCH" = "amd64" ] && [ "$(uname -m)" = "x86_64" ]; then
   BUILT="$("$APP_DIR/server/micamd" --version 2>/dev/null | awk '{print $2}')"
   if [ "$BUILT" != "$VERSION" ]; then
-    echo "!! 版本不一致：二进制=$BUILT manifest=$VERSION" >&2
+    echo "!! 版本不一致：二进制=${BUILT} manifest=$VERSION" >&2
     exit 1
   fi
   echo "    版本校验通过: $BUILT"
@@ -63,20 +64,19 @@ if [ -d "$ROOT/app/miot" ]; then
 fi
 
 # 严格执行零专有二进制隔离：绝不打包 libmiot_camera_lite.so
-find "$APP_DIR" -name "*.so*" -o -name "*.dylib*" | xargs rm -f 2>/dev/null || true
+find "$APP_DIR" \( -name "*.so*" -o -name "*.dylib*" \) -type f -delete
 
 echo "==> 打包 app.tgz"
 tar -C "$APP_DIR" -czf "$STAGE/app.tgz" .
 rm -rf "$APP_DIR"
 
 echo "==> 组装 fpk 根层级元数据与生命周期脚本"
-cp "$PLATFORM/manifest" "$STAGE/"
-sed -i "s/^platform *=.*/platform              = $PLATFORM_TAG/" "$STAGE/manifest"
-if grep -q "^arch *=" "$STAGE/manifest"; then
-  sed -i "s/^arch *=.*/arch                  = $ARCH_TAG/" "$STAGE/manifest"
-else
-  sed -i "/^platform *=.*/a arch                  = $ARCH_TAG" "$STAGE/manifest"
-fi
+awk -v platform="$PLATFORM_TAG" -v arch="$ARCH_TAG" '
+  /^platform *=/ { print "platform              = " platform; next }
+  /^arch *=/ { print "arch                  = " arch; printed=1; next }
+  { print }
+  END { if (!printed) print "arch                  = " arch }
+' "$PLATFORM/manifest" > "$STAGE/manifest"
 cp -r "$PLATFORM/config" "$STAGE/"
 cp -r "$PLATFORM/cmd" "$STAGE/"
 cp "$PLATFORM/ICON.PNG" "$STAGE/"

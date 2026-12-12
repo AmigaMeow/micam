@@ -5,6 +5,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -99,20 +100,29 @@ func (s *Server) handleRecordCleanup(w http.ResponseWriter, r *http.Request) {
 		AllPools   *bool  `json:"allPools"`
 		CleanCache bool   `json:"cleanCache"`
 	}
-	_ = json.NewDecoder(r.Body).Decode(&req)
-
-	daysStr := ""
+	dec := json.NewDecoder(r.Body)
+	dec.UseNumber()
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&req); err != nil || dec.Decode(new(any)) != io.EOF {
+		writeErr(w, http.StatusBadRequest, "清理参数格式错误，未清理任何录像")
+		return
+	}
+	var daysStr string
 	switch v := req.Days.(type) {
 	case string:
 		daysStr = strings.TrimSpace(v)
-	case float64:
-		daysStr = strconv.Itoa(int(v))
-	case int:
-		daysStr = strconv.Itoa(v)
 	case json.Number:
 		daysStr = v.String()
+	case nil:
+		if req.KeepDays > 0 {
+			daysStr = strconv.Itoa(req.KeepDays)
+		}
 	}
-
+	if !validCleanupDays(daysStr) || (req.KeepDays != 0 && daysStr != strconv.Itoa(req.KeepDays)) {
+		writeErr(w, http.StatusBadRequest, "请明确指定清理时间范围")
+		return
+	}
+	req.Device = strings.TrimSpace(req.Device)
 	cleanAll, deadline := parseCleanupDeadline(daysStr, req.KeepDays)
 
 	allPools := true
@@ -134,7 +144,7 @@ func (s *Server) handleRecordCleanup(w http.ResponseWriter, r *http.Request) {
 
 	items, _, protectedAICount, _, skippedActive := s.scanCleanableRecordings(roots, req.Device, cleanAll, deadline, req.ProtectAI, checker, 15)
 
-	var deletedCount int
+	var deletedCount, failed int
 	var freedBytes int64
 	for _, item := range items {
 		if err := os.Remove(item.Path); err == nil {
@@ -142,6 +152,8 @@ func (s *Server) handleRecordCleanup(w http.ResponseWriter, r *http.Request) {
 			freedBytes += item.SizeBytes
 			freedBytes += s.removeRecordingArtifacts(item.Path, item.Device, item.Name)
 			removeEmptyParentDirs(item.Path, item.Root)
+		} else if !os.IsNotExist(err) {
+			failed++
 		}
 	}
 	if deletedCount > 0 {
@@ -151,9 +163,18 @@ func (s *Server) handleRecordCleanup(w http.ResponseWriter, r *http.Request) {
 	if req.CleanCache {
 		for _, cDir := range s.allCacheDirs() {
 			_ = filepath.Walk(cDir, func(p string, fi os.FileInfo, err error) error {
-				if err == nil && fi != nil && !fi.IsDir() {
-					freedBytes += fi.Size()
-					_ = os.Remove(p)
+				if err != nil {
+					if !os.IsNotExist(err) {
+						failed++
+					}
+					return nil
+				}
+				if fi != nil && !fi.IsDir() {
+					if removeErr := os.Remove(p); removeErr == nil {
+						freedBytes += fi.Size()
+					} else if !os.IsNotExist(removeErr) {
+						failed++
+					}
 				}
 				return nil
 			})
@@ -170,6 +191,7 @@ func (s *Server) handleRecordCleanup(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{
 		"ok":               true,
 		"deleted":          deletedCount,
+		"failed":           failed,
 		"freedMB":          float64(freedBytes) / (1 << 20),
 		"freedGB":          float64(freedBytes) / (1 << 30),
 		"protectedAICount": protectedAICount,

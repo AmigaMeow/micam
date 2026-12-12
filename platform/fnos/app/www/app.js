@@ -160,6 +160,8 @@
 // ===== 状态 =====
 var devices = [];
 var page = "home";
+var devTab = "overview";
+var setTab = "general";
 var aiTab = "overview";
 var aiSetTab = "mode";
 var stTab = "ov";
@@ -188,7 +190,11 @@ function applyRouteFromUrl(){
 
   if(!p){
     try {
-      p = localStorage.getItem('micam_page') || '';
+      p = localStorage.getItem('micam_page') || 'live';
+      if(!localStorage.getItem('micam.immersive.seen')){
+        p='live';
+        localStorage.setItem('micam.immersive.seen','1');
+      }
       if(p === 'ai'){
         sub1 = localStorage.getItem('micam_ai_tab') || '';
         sub2 = localStorage.getItem('micam_ai_set_tab') || '';
@@ -204,12 +210,18 @@ function applyRouteFromUrl(){
   ];
   if(p && validPages.indexOf(p) >= 0){
     page = p;
+    if(page === 'settings') setTab = 'general';
+    if(page === 'dev') devTab = 'overview';
+    if(page === 'storage') stTab = 'ov';
     if(page === 'ai'){
+      aiTab = 'overview';
+      aiSetTab = 'mode';
       if(sub1 && ['overview', 'qa', 'search', 'investigate', 'settings'].indexOf(sub1) >= 0){
         aiTab = (sub1 === 'search' || sub1 === 'investigate') ? 'qa' : sub1;
       }
       if(sub2 && ['mode', 'whitelist', 'prov', 'policy', 'usage'].indexOf(sub2) >= 0){
-        aiSetTab = sub2;
+        // Provider controls moved into the engine panel. Preserve old bookmarks.
+        aiSetTab = sub2 === 'prov' ? 'mode' : sub2;
       }
     } else if(page === 'storage'){
       if(sub1 && ['ov', 'rec', 'clean'].indexOf(sub1) >= 0){
@@ -284,13 +296,14 @@ applyRouteFromUrl();
 if(typeof window !== 'undefined'){
   window.addEventListener('hashchange', function(){
     var prevPage = page;
+    var prevDid = currentDid, prevDetail = devDetailDid;
     var prevAiTab = aiTab;
     var prevAiSetTab = aiSetTab;
     var prevStTab = stTab;
     var prevSetTab = setTab;
     var prevDevTab = devTab;
     if(applyRouteFromUrl()){
-      if(page !== prevPage){
+      if(page !== prevPage || (page === 'live' && currentDid !== prevDid) || (page === 'device' && devDetailDid !== prevDetail)){
         stopLive();
         stopGrid();
         renderMenu();
@@ -348,6 +361,7 @@ function openModal(title, bodyHTML, onReady){
   mask.onclick = function(e){ if(e.target === mask) closeModal(); };
   // ESC 关闭
   var onKey = function(e){ if(e.key === "Escape"){ closeModal(); document.removeEventListener("keydown", onKey); } };
+  mask._escape = onKey;
   document.addEventListener("keydown", onKey);
 
   if(onReady) onReady(mask);
@@ -360,6 +374,7 @@ function closeModal(){
     if(v){ v.pause(); v.src = ''; }
   } catch(e){}
   if(_modalEl){
+    document.removeEventListener("keydown", _modalEl._escape);
     _modalEl.remove();
     _modalEl = null;
   }
@@ -384,7 +399,17 @@ function apiUrl(path){
   return API_BASE + path;
 }
 
-function api(path, opt){ return fetch(apiUrl(path), opt).then(function(r){ return r.json(); }); }
+async function api(path, opt){
+  var response = await fetch(apiUrl(path), opt);
+  if(response.status === 204) return {};
+  var data;
+  try { data = await response.json(); }
+  catch(e){ throw new Error(response.ok ? '插件返回的内容无法识别' : '请求失败 HTTP ' + response.status); }
+  if(!response.ok || (opt && opt.method && opt.method !== 'GET' && data && data.ok === false)){
+    throw new Error((data && (data.msg || data.error)) || '请求失败 HTTP ' + response.status);
+  }
+  return data;
+}
 setTimeout(fetchWhitelist, 0);
 
 // ===== 敏感接口访问码（2026-09-23）=====
@@ -755,7 +780,7 @@ function renderAIDigestCard(box, dateStr){
   callApi('/api/ai/digest?date=' + encodeURIComponent(d)).then(function(r){
     if(!r || !r.ok || !r.digest) return;
     var dg = r.digest;
-    var sum = dg.summary || '今日监控安防状态平稳，未检测到异常滞留或安全隐患。';
+    var sum = dg.summary || '暂无分析结果';
     box.innerHTML = '<div class="ai-digest-card">'
       + '<div class="ai-digest-card__head">'
       +   '<div class="ai-digest-card__title-wrap">'
@@ -943,7 +968,7 @@ function eventEmpty(){
   return emptyState('quiet', {
     icon: 'bell', aura: true,
     title: '一切安静',
-    desc: '摄像头都在正常守护，检测到画面变化时会出现在这里'
+    desc: '新事件会在这里显示'
   });
 }
 
@@ -998,22 +1023,41 @@ var EV_TYPES = {
 };
 
 var MENU = [
-  {k:"home",      t:"首页",   i:"home"},
-  {k:"devices",   t:"摄像头", i:"camera"},
-  {k:"events",    t:"事件",   i:"bell"},
-  {k:"recordings",t:"回放",   i:"play"},
-  {k:"ai",        t:"AI 智能", i:"zap"},
-  {k:"storage",   t:"存储",   i:"hard-drive"},
-  {k:"settings",  t:"设置",   i:"settings"},
-  {k:"accounts",  t:"账号",   i:"user"},
-  {k:"dev",       t:"开发者", i:"code", dev:true}
+  {k:'live',t:'实时监控',i:'video'},
+  {k:'grid',t:'多路监控',i:'grid'},
+  {k:'events',t:'事件中心',i:'bell'},
+  {k:'recordings',t:'录像回放',i:'play'},
+  {k:'devices',t:'设备管理',i:'monitor'},
+  {k:'home',t:'家庭概览',i:'home'},
+  {k:'ai',t:'AI 智能',i:'zap'},
+  {k:'storage',t:'存储空间',i:'hard-drive'},
+  {k:'settings',t:'系统设置',i:'settings'},
+  {k:'accounts',t:'账号管理',i:'user'},
+  {k:'dev',t:'开发者',i:'code',dev:true}
 ];
-
+function deskClock(){
+  var now=new Date();
+  document.getElementById('deskTime').textContent=[now.getHours(),now.getMinutes(),now.getSeconds()].map(pad2).join(':');
+}
+deskClock(); setInterval(deskClock,1000);
+function onlineSummary(n,total){
+  var el=document.getElementById('deskCount');
+  el.textContent = total ? (page==='live' ? n + ' 台在线' : n + ' / ' + total + ' 台在线') : '';
+  el.classList.toggle('has-offline', n<total);
+}
 function renderMenu(){
+  var active = page==='device' ? 'devices' : page;
+  var title = pageTitleOf(page) || (page==='device'?'设备详情':'安装向导');
+  document.getElementById('deskTitle').textContent=title;
+  document.title=title+' · MiCam';
+  document.querySelector('.app').dataset.section=page;
+  if(page!=='home' && page!=='live' && page!=='grid') onlineSummary(0,0);
+  var dot = document.getElementById('notifyDot');
+  if(dot) dot.style.display = TODAY_EVENTS > 0 ? '' : 'none';
   var nav = document.getElementById("menu");
   if(!nav) return;
   nav.innerHTML = MENU.filter(function(m){ return !m.dev || DEV_UNLOCKED; }).map(function(m){
-    return '<button class="tabnav'+(m.k===page?' is-active':'')+'" data-k="'+m.k+'" type="button">'
+    return '<button class="tabnav'+(m.k===active?' is-active':'')+'"'+(m.k===active?' aria-current="page"':'')+' data-k="'+m.k+'" type="button" title="'+esc(m.t)+'" aria-label="'+esc(m.t)+'">'
       + '<span class="tabnav__c">'
       +   icon(m.i, 15)
       +   '<span>'+esc(m.t)+'</span>'
@@ -1022,8 +1066,27 @@ function renderMenu(){
       + '</button>';
   }).join("");
 
+  nav.classList.remove('show-all');
+  if(page==='live'){
+    var expand=document.createElement('button');
+    expand.type='button'; expand.className='live-nav-more';
+    expand.innerHTML=icon('more-horizontal',22);
+    expand.title='展开全部导航'; expand.setAttribute('aria-label',expand.title);
+    expand.setAttribute('aria-expanded','false');
+    expand.onclick=function(){
+      var open=nav.classList.toggle('show-all');
+      expand.setAttribute('aria-expanded',String(open));
+      expand.title=open?'收起导航':'展开全部导航';
+      expand.setAttribute('aria-label',expand.title);
+      expand.innerHTML=icon(open?'x':'more-horizontal',22);
+      if(!open) nav.scrollTop=0;
+    };
+    nav.appendChild(expand);
+  }
+
   Array.prototype.forEach.call(nav.querySelectorAll(".tabnav"), function(el){
     el.onclick = function(){
+      if(el.dataset.k==='live' && page!=='live') currentLens=1;
       page = el.dataset.k;
       var m = MENU.filter(function(x){ return x.k===page; })[0];
       var t = document.getElementById("pageTitle");
@@ -1034,9 +1097,7 @@ function renderMenu(){
       render();
       var ct = document.getElementById("content");
       if(ct) ct.scrollTop = 0;
-      nav.classList.remove("is-open");
-      var mk = document.getElementById("siderMask");
-      if(mk) mk.classList.remove("is-open");
+      closeSider();
     };
   });
 
@@ -1157,13 +1218,25 @@ function render(){
   syncRouteToUrl();
   if(page !== "live") stopLive();
   if(page !== "grid") stopGrid();
+  if(page !== 'device' && devDetailTimer){ clearInterval(devDetailTimer); devDetailTimer = null; }
+  if(page !== 'recordings' && lastRenderedPage === 'recordings') disposeReplay();
+  if(page !== 'live') document.body.classList.remove('has-web-fullscreen');
   var c = $("#content");
   if(c && page !== lastRenderedPage){
+    // A slow request for a previous route must not replace the active page.
+    // Keep stale callbacks scoped to the detached container.
+    if(lastRenderedPage !== null){
+      var fresh = c.cloneNode(false);
+      c.replaceWith(fresh);
+      c = fresh;
+    }
+    if(page !== "dev") stopDevTimers();
+    c.dataset.page = page;
     lastRenderedPage = page;
     c.classList.remove("is-enter");
     void c.offsetWidth; // 强制重排，让动画能重播
     c.classList.add("is-enter");
-    setTimeout(function(){ c.classList.remove("is-enter"); }, 420);
+    c.addEventListener("animationend", function(){ c.classList.remove("is-enter"); }, {once:true});
   }
   if(page==="home")     return renderHome(c);
   if(page==="events")   return renderEvents(c);
@@ -1788,6 +1861,8 @@ function renderDevices(c){
   c.innerHTML = '<div class="page__inner">' + loading() + '</div>';
 
   loadDevices().then(function(st){
+    if(!c.isConnected) return;
+    if(st.error){ c.innerHTML = errorCard(new Error(st.error), function(){ renderDevices(c); }); return; }
     var all = devices || [];
     // 顺带查凭据状态：受限时在顶部显示明确提示
     // （否则用户看到灰掉的缩略图，会以为摄像头坏了）
@@ -2192,7 +2267,8 @@ function gotoReplay(did, time){
     currentDid = did;
     recState.targetDid = did;
     var d = (devices || []).filter(function(x){ return x.did === did; })[0];
-    if(d && d.name) recState.dev = d.name;
+    recState.dev = d && d.name || '';
+    recState.activeDev = ''; recState.targetTime = ''; recState.file = null;
   }
   if(time){
     replaySeekTime = time;
@@ -2224,6 +2300,7 @@ function gotoLive(did){
   stopLive();
   stopGrid();
   page = "live";
+  currentLens = 1;
   currentDid = did;
   setPageTitle("实时预览");
   renderMenu();
@@ -2237,6 +2314,7 @@ function renderHome(c){
   c.innerHTML = '<div class="page__inner">' + loading('加载中…') + '</div>';
 
   api("/api/home").then(function(h){
+    if(!c.isConnected) return;
     TODAY_EVENTS = h.todayEvents || 0;
     renderMenu();
 
@@ -2249,6 +2327,7 @@ function renderHome(c){
     var total  = h.total || 0;
     var offlineN = (typeof h.offline === 'number') ? h.offline : Math.max(0, total - online);
     var hasOffline = offlineN > 0;
+    onlineSummary(online,total);
 
     // 首页摄像头：**全部展示**（含离线），离线卡片本身就是最强的警示
     // （原来 filter(online) 只显示在线设备，3 台里少一台，网格右侧留空）
@@ -2307,12 +2386,12 @@ function renderHome(c){
       + '<div class="stat-cards">'
       +   statCard('camera', '在线摄像头',
                 online + ' <small>/ ' + total + '</small>', 'devices',
-                { tone: hasOffline ? 'warn' : 'ok',
-                  note: hasOffline ? offlineN + ' 台离线' : '全部在线' })
+                { tone: !total ? 'info' : hasOffline ? 'warn' : 'ok',
+                  note: !total ? '尚未添加设备' : hasOffline ? offlineN + ' 台离线' : '全部在线' })
       +   statCard('calendar', '今日事件', String(h.todayEvents || 0), 'events',
                 // 中性信息色（蓝）——事件数本身无好坏，不该用警示色
                 { tone: 'info',
-                  note: (h.todayEvents ? '过去 24 小时' : '过去 24 小时无事件') })
+                  note: (h.todayEvents ? '今日零点起' : '今日暂无事件') })
       +   statCard('hard-drive', '存储', pct.toFixed(1) + '<small>%</small>', 'storage',
                 // 左色条按阈值变色：<80% 绿 / 80-95% 橙 / >95% 红。
                 // 数字**不跟随**（ok 态保持中性）—— 绿色数字会被读成"很好/很空"，
@@ -2331,9 +2410,10 @@ function renderHome(c){
 
     // ---- 摄像头（受界面偏好控制）----
     if(showCams){
-      html += '<section class="card" style="margin-bottom:var(--space-5)">'
+      html += '<section class="card home-feeds">'
         +   '<div class="sec-head">'
-        +     '<span class="sec-head__title">摄像头' + (showEn ? ' <span class="sec-head__en">实时监控全部设备</span>' : '') + '</span>'
+        +     '<span class="sec-head__title">摄像头快照</span>'
+        +     '<button class="btn btn--sm" data-go="grid">' + icon('grid',15) + '多路监控</button>'
         +     (hasOffline
                 ? '<span class="sec-head__warn">' + icon('alert',13) + offlineN + ' 台离线</span>'
                 : '')
@@ -2374,6 +2454,8 @@ function renderHome(c){
     html += '</div>';
     c.innerHTML = html;
 
+    var cards=c.querySelector('.stat-cards'), feeds=c.querySelector('.home-feeds');
+    if(feeds) feeds.after(cards);
     // 存储面板
     if(showStorage){
       renderHomeStorage({
@@ -2393,6 +2475,7 @@ function renderHome(c){
     Array.prototype.forEach.call(c.querySelectorAll('.cam-tile[data-did]'), function(el){
       if(el.classList.contains('is-offline')) return;
       el.onclick = function(){ gotoLive(el.dataset.did); };
+      el.onkeydown = function(e){if(e.key==='Enter'||e.key===' '){ e.preventDefault();el.click(); }};
     });
 
     // 离线摄像头 -> 诊断弹窗
@@ -2595,7 +2678,7 @@ function camTile(d){
       + '</div>';
   }
 
-  return '<div class="cam-tile" data-did="' + esc(d.did) + '">'
+  return '<div class="cam-tile" role="button" tabindex="0" data-did="' + esc(d.did) + '">'
     + '<img data-home-thumb="' + esc(d.did) + '" alt="">'
     + '<span class="cam-tile__scrim" aria-hidden="true"></span>'
     + badge
@@ -2603,7 +2686,7 @@ function camTile(d){
     +   '<span class="cam-tile__name">' + esc(name) + '</span>'
     +   (en && showEn ? '<span class="cam-tile__en">' + esc(en) + '</span>' : '')
     +   '<span class="cam-tile__time" data-home-time="' + esc(d.did) + '">'
-    +     (d.thumbAt ? fmtClock(d.thumbAt) : '刚刚') + '</span>'
+    +     (d.thumbAt ? fmtClock(d.thumbAt) : '快照') + '</span>'
     + '</div>'
     + '</div>';
 }
@@ -2918,11 +3001,10 @@ function loadHomeThumbs(root){
           hideSkeleton();
           img.style.opacity = '0';
           img.style.transition = 'opacity .25s';
-          img.onload = function(){ img.style.opacity = '1'; };
-          img.src = URL.createObjectURL(b);
-          // 用后端给的真实时间（不是当前时间）
-          var t = document.querySelector('[data-home-time="' + did + '"]');
-          if(t) t.textContent = fmtClock(Date.now()/1000);
+          var url = URL.createObjectURL(b);
+          img.onload = function(){ img.style.opacity = '1'; URL.revokeObjectURL(url); };
+          img.onerror = function(){ URL.revokeObjectURL(url); showRetry(); };
+          img.src = url;
         })
         .catch(function(){
           showRetry();
@@ -3068,7 +3150,17 @@ function evMark(id){ return evMarks[id] || {}; }
 function evIsFav(id){ return !!evMark(id).bookmark; }
 function evIsWatch(id){ return !!evMark(id).watch; }
 
+var eventQueryID = 0;
+window.addEventListener('micam:events',function(e){
+  evState.q = e.detail || '';
+  evState.range = evState.q ? 'month' : 'today';
+  evState.from = evState.to = evState.did = '';
+  evState.type = 'all'; evState.hideNoise = false; evState._userChanged = true;
+  evBulk = false; evSel = {};
+  page = 'events'; renderMenu(); render(); closeSider();
+});
 function renderEvents(c){
+  var ticket = ++eventQueryID;
   c.innerHTML = '<div class="page__inner">' + loading('加载事件…') + '</div>';
 
   var days = evState.range === 'today' ? 1
@@ -3079,8 +3171,12 @@ function renderEvents(c){
   // 页面内的日期筛选本来就是客户端过滤（见 paintEvents 的 list0），
   // 所以多取几天不影响筛选结果，只是让趋势图有数据可画。
   var fetchDays = Math.max(days, 7);
+  if(evState.range === 'custom' && evState.from){
+    fetchDays = Math.max(7, 1 + Math.round((Date.parse(localDate()) - Date.parse(evState.from))/86400000));
+  }
 
   api('/api/events?days=' + fetchDays + '&limit=800').then(function(r){
+    if(!c.isConnected || ticket !== eventQueryID) return;
     evData = r.events || [];
     evMarks = r.marks || {};
     TODAY_EVENTS = r.today || 0;
@@ -3093,6 +3189,7 @@ function renderEvents(c){
 
     paintEvents(c);
   }).catch(function(err){
+    if(!c.isConnected || ticket !== eventQueryID) return;
     c.innerHTML = '<div class="page__inner">' + errorCard(err, function(){ renderEvents(c); }) + '</div>';
   });
 }
@@ -3171,10 +3268,10 @@ function paintEvents(c){
   } else if(evState.range === 'yesterday') {
     list0 = all.filter(function(x){ return (x.time||'').slice(0,10) === yestStr; });
   } else if(evState.range === 'week') {
-    var d7 = localDate(new Date(Date.now() - 7 * 86400000));
+    var d7 = localDate(new Date(Date.now() - 6 * 86400000));
     list0 = all.filter(function(x){ return (x.time||'').slice(0,10) >= d7; });
   } else if(evState.range === 'month') {
-    var d30 = localDate(new Date(Date.now() - 30 * 86400000));
+    var d30 = localDate(new Date(Date.now() - 29 * 86400000));
     list0 = all.filter(function(x){ return (x.time||'').slice(0,10) >= d30; });
   } else if(evState.from && evState.to){
     list0 = all.filter(function(x){
@@ -3356,6 +3453,7 @@ function paintEvents(c){
     + '<div class="ev-list" id="evList"></div>'
     + '</div>';
 
+  if(all.length>=800) c.querySelector('.ev-filters').insertAdjacentHTML('afterend','<p class="text-muted">仅显示最近 800 条记录，较早事件可能未包含在内。</p>');
   renderAIDigestCard(document.getElementById('evDailyDigestBox'), evState.from || '');
 
   // ---- 渲染列表 ----
@@ -3566,11 +3664,24 @@ function paintEvents(c){
     };
   });
   var rg = document.getElementById('evRange');
-  if(rg) rg.onchange = function(){ evState.range = this.value; paintEvents(c); };
+  if(rg) rg.onchange = function(){
+    evState.range = this.value; evState._userChanged = true;
+    evSel = {};
+    if(evState.range === 'custom'){ evState.from = localDate(new Date(Date.now()-6*86400000)); evState.to = localDate(); }
+    else { evState.from = evState.to = ''; }
+    renderEvents(c);
+  };
   var f1 = document.getElementById('evFrom');
-  if(f1) f1.onchange = function(){ evState.from = this.value; paintList(); };
   var f2 = document.getElementById('evTo');
-  if(f2) f2.onchange = function(){ evState.to = this.value; paintList(); };
+  if(f1 && f2){
+    f1.max = f2.max = localDate();
+    f1.onchange = f2.onchange = function(){
+      if(!f1.value || !f2.value || f1.value>f2.value || f2.value>localDate() || Date.parse(localDate())-Date.parse(f1.value)>365*86400000){
+        toast('请选择最近一年内的有效日期范围','warn'); f1.value = evState.from; f2.value = evState.to; return;
+      }
+      evState.from=f1.value; evState.to=f2.value; evSel={}; renderEvents(c);
+    };
+  }
   var dv = document.getElementById('evDev');
   if(dv) dv.onchange = function(){ evState.did = this.value; paintList(); };
   var ts = document.getElementById('evTypeSel');
@@ -4277,6 +4388,7 @@ function hasCloud(){
 }
 
 function paintAITab(){
+  if(page !== "ai") return;
   syncRouteToUrl();
   var box = document.getElementById('aiBody');
   if(!box) return;
@@ -7600,11 +7712,57 @@ function attachLiveZoomListeners(container) {
   });
 }
 
+// Keep one set of player controls for the normal, fullscreen and mobile views.
+function mountLiveControls(panel,info){
+  var wrap=panel.querySelector('.player-wrap');
+  var bar=wrap.querySelector('.player__bar');
+  var settings=document.createElement('details');
+  settings.className='live-options';
+  settings.innerHTML='<summary title="画质、比例与更多控制" aria-label="更多播放控制">'+icon('more-horizontal',22)+'</summary><div class="live-tools"></div>';
+  var tools=settings.querySelector('.live-tools');
+  var sound=document.createElement('button');
+  sound.type='button'; sound.id='btnLiveAudio'; sound.className='pbar-btn';
+  sound.title='当前实时画面使用 MJPEG，不含音频';
+  sound.innerHTML=icon('volume',22);
+  sound.onclick=function(){toast(sound.title,'info');};
+  var divider=document.createElement('i');
+  divider.className='live-divider';
+  var main=[bar.querySelector('#btnStop'),sound,divider,bar.querySelector('#btnSnap'),bar.querySelector('#btnPtzToggle'),bar.querySelector('#btnLiveFull')];
+  main.forEach(function(node){node.remove();});
+  var extra=bar.querySelectorAll('.pbar-sel, .pbar-btn');
+  extra.forEach(function(node){
+    if(node.id==='btnFull') return;
+    tools.appendChild(node);
+  });
+  var meta=document.createElement('div');
+  meta.className='live-meta';
+  meta.appendChild(panel.querySelector('#lsQuality'));
+  meta.appendChild(panel.querySelector('#lsUptime'));
+  tools.appendChild(meta);
+  tools.appendChild(info);
+  bar.replaceChildren.apply(bar,main);
+  wrap.appendChild(settings);
+  wrap.querySelectorAll('button[title]').forEach(function(b){b.setAttribute('aria-label',b.title);});
+  wrap.addEventListener('pointerdown',function(e){
+    if(!settings.contains(e.target)) settings.open=false;
+  });
+  settings.addEventListener('keydown',function(e){
+    if(e.key==='Escape'){settings.open=false;settings.querySelector('summary').focus();}
+  });
+  settings.addEventListener('toggle',function(){
+    if(settings.open) wrap.querySelector('#ptzClose').click();
+  });
+  var fit=wrap.querySelector('#selFit');
+  fit.value=liveFit;
+}
+
 function renderLive(c){
   // 凭据受限时顶部提示
   checkCredBanner();
 
   function paintLiveUI(st){
+    if(!c.isConnected || page !== "live") return;
+    if(st.error){ c.innerHTML = errorCard(new Error(st.error), function(){ renderLive(c); }); return; }
     if(st.needLogin || !devices.length){
       c.innerHTML = '<div class="page__inner"><div class="card">'
         + empty('camera','请先添加账号并发现设备','在「账号」里扫码登录','') + '</div></div>';
@@ -7613,10 +7771,12 @@ function renderLive(c){
 
     // 选中设备（首次或当前设备消失时回退到第一个在线设备）
     var online = devices.filter(function(d){ return d.isOnline; });
+    onlineSummary(online.length,devices.length);
     if(!currentDid || !devices.some(function(d){ return d.did === currentDid; })){
       currentDid = ((online[0] || devices[0]) || {}).did;
     }
 
+    syncRouteToUrl();
     // 左侧摄像头列表（带缩略图）—— **只列在线的**
     // （离线设备没有画面可看，列出来只是噪音）
     var tabs = devices.filter(function(d){ return d.isOnline; }).map(function(d){
@@ -7753,9 +7913,9 @@ function renderLive(c){
       // 浮层：底部工具栏
       +     '<div class="player__bar">'
       +       '<div class="player__bar-l">'
-      +         '<button class="pbar-btn" id="btnStop">' + icon('stop',15) + '<span>停止</span></button>'
+      +         '<button class="pbar-btn" id="btnStop" title="停止播放">' + icon('stop',15) + '<span>停止</span></button>'
       +         '<button class="pbar-btn" id="btnSnap" title="保存当前画面为图片">' + icon('camera',15) + '<span>截图</span></button>'
-      +         '<button class="pbar-btn" id="btnRec">' + icon('circle-dot',15) + '<span>录像</span></button>'
+      +         '<button class="pbar-btn" id="btnRec" title="录像">' + icon('circle-dot',15) + '<span>录像</span></button>'
       +         '<button class="pbar-btn" id="btnLiveFull" title="全屏查看画面（支持网页铺满与原生全屏）">' + icon('maximize',15) + '<span>全屏</span></button>'
       +         '<button class="pbar-btn" id="btnZoomIn" title="画面放大（滚轮向上亦可放大）">' + icon('plus',15) + '<span>放大</span></button>'
       +         '<button class="pbar-btn" id="btnZoomOut" title="画面缩小（滚轮向下亦可缩小）">' + icon('minus',15) + '<span>缩小</span></button>'
@@ -7763,10 +7923,10 @@ function renderLive(c){
       +       '</div>'
       +       '<div class="player__bar-r">'
       +         '<label class="pbar-sel">' + icon('gauge',14)
-      +           '<select id="selQuality">'
-      +             '<option value="1280"' + (liveWidth===1280?' selected':'') + '>高清 720p (低延迟/推荐)</option>'
-      +             '<option value="640"' + (liveWidth===640?' selected':'') + '>流畅 360p (极速)</option>'
-      +             '<option value="0"' + (liveWidth===0?' selected':'') + '>2K 原画 (高负载)</option>'
+      +           '<select id="selQuality" aria-label="画质" title="推荐 720p 低延迟，360p 更流畅，2K 原画负载较高">'
+      +             '<option value="1280"' + (liveWidth===1280?' selected':'') + '>高清 720p</option>'
+      +             '<option value="640"' + (liveWidth===640?' selected':'') + '>流畅 360p</option>'
+      +             '<option value="0"' + (liveWidth===0?' selected':'') + '>2K 原画</option>'
       +           '</select></label>'
       +         (dual
                   ? '<label class="pbar-sel">' + icon('layers',14)
@@ -7784,7 +7944,7 @@ function renderLive(c){
       // 用竖线把「设置类」（画质/镜头/比例 下拉）与「显示类」（画中画/全屏 按钮）
       // 分开（用户反馈：工具栏控件太多太密，看不出分组）
       +         '<span class="pbar-sep" aria-hidden="true"></span>'
-      +         '<button class="pbar-btn' + (hasPTZ ? '' : ' is-disabled') + '" id="btnPtzToggle" title="' + (hasPTZ ? '展开/收起云台' : '该镜头为固定视角（无物理云台）') + '"' + (hasPTZ ? '' : ' style="opacity:0.45;cursor:not-allowed;"') + '>' + icon('move',15) + '<span>' + (hasPTZ ? '云台' : '固定镜头') + '</span></button>'
+      +         '<button class="pbar-btn' + (hasPTZ ? '' : ' is-disabled') + '" id="btnPtzToggle" aria-controls="ptzFloat" aria-expanded="false" title="' + (hasPTZ ? '展开/收起云台' : '该镜头为固定视角（无物理云台）') + '"' + (hasPTZ ? '' : ' disabled style="opacity:0.45;cursor:not-allowed;"') + '>' + icon('move',15) + '<span>' + (hasPTZ ? '云台' : '固定镜头') + '</span></button>'
       +         '<button class="pbar-btn" id="btnTheater" title="切换宽屏模式">' + icon('monitor',15) + '<span>宽屏</span></button>'
       +         '<button class="pbar-btn" id="btnPip" title="画中画">' + icon('picture-in-picture',15) + '<span>画中画</span></button>'
       +         '<button class="pbar-btn" id="btnFull" title="全屏">' + icon('maximize',15) + '<span>全屏</span></button>'
@@ -7805,7 +7965,7 @@ function renderLive(c){
       +   '<div class="live-status">'
       +     '<span class="ls__name">' + esc(cname) + (cen ? ' <em>' + esc(cen) + '</em>' : '') + '</span>'
       +     '<span class="ls__sep"></span>'
-      +     '<span class="ls__item"><span class="status-dot is-online"></span>在线</span>'
+      +     '<span class="ls__item" id="liveState" role="status">连接中</span>'
       +     '<span class="ls__sep"></span>'
       +     '<span class="ls__item" id="lsQuality">2K · HLS</span>'
       +     '<span class="ls__right" id="lsUptime"></span>'
@@ -7815,20 +7975,26 @@ function renderLive(c){
       + '</div>'
       + '</div>';
 
+    var rack=c.querySelector('.live-side');
+    var info=c.querySelector('#liveInfo');
+    rack.after(info);
+    var livePanel=c.querySelector('.live-main');
+    livePanel.after(rack);
+    rack.after(info);
+    var active=rack.querySelector('.is-active');
+    if(active) rack.scrollLeft=Math.max(0,active.offsetLeft-rack.offsetLeft-8);
+    var status=c.querySelector('.live-status');
+    if(status) livePanel.prepend(status);
+    mountLiveControls(livePanel,info);
     // 隐藏的状态节点（startLive 会写）
     var hidden = document.createElement('div');
     hidden.style.display = 'none';
     // 只放「播放器外面」的状态节点。
     // liveOverlay/liveBar/livePct/liveStep 由 startLive* 在播放器内部创建，
     // 放这里会出现重复 ID，导致 getElementById 拿到错的那个。
-    hidden.innerHTML = '<span id="liveState"></span><span id="liveHint"></span>'
-      + '<div id="credBar"></div>'
-      + '<div id="ptzFlipPanel" class="ptz-flip" style="display:none">'
-      +   '<label class="ptz-flip__row"><input type="checkbox" id="flipPan"><span>左右方向相反</span></label>'
-      +   '<label class="ptz-flip__row"><input type="checkbox" id="flipTilt"><span>上下方向相反</span></label>'
-      + '</div>'
-      + '<a href="javascript:;" id="ptzFlipToggle" class="ptz-flip__toggle">方向不对？</a>';
-    document.body.appendChild(hidden);
+    hidden.innerHTML = '<span id="liveHint"></span>'
+      + '<div id="credBar"></div>';
+    c.appendChild(hidden);
 
     // 面包屑跳转
     var go = c.querySelector('[data-go]');
@@ -7836,7 +8002,10 @@ function renderLive(c){
     Array.prototype.forEach.call(document.querySelectorAll("[data-tab]"), function(b){
       b.onclick = function(){ currentDid = b.dataset.tab; currentLens = 1; stopLive(); render(); };
     });
-    $("#btnStop").onclick = stopLive;
+    $("#btnStop").onclick = function(){
+      if(this.dataset.stopped==='true'){startLive(currentDid);startLiveClock();}
+      else stopLive();
+    };
     loadCredBar();
     $("#selQuality").onchange = function(){
       liveWidth = parseInt(this.value, 10) || 0;
@@ -7862,12 +8031,24 @@ function renderLive(c){
         b.disabled = !hasPTZ;
       });
       var ptzInfo = document.getElementById('ptzInfo');
+      var toggle = document.getElementById('btnPtzToggle');
+      if(toggle){
+        toggle.disabled=!hasPTZ;
+        toggle.classList.toggle('is-disabled',!hasPTZ);
+        toggle.title=hasPTZ?'展开/收起云台':'固定镜头';
+        toggle.querySelector('span').textContent=hasPTZ?'云台':'固定镜头';
+        if(!hasPTZ){
+          document.getElementById('ptzFloat').classList.add('is-collapsed');
+          toggle.classList.remove('is-active');toggle.setAttribute('aria-expanded','false');
+        }
+      }
       if(ptzInfo && !hasPTZ) ptzInfo.textContent = '固定镜头（无云台）';
     }
 
     function switchLiveLens(lens){
       lens = parseInt(lens, 10) || 1;
       if(lens === currentLens) return;
+      ptzQueued.length = 0;
       currentLens = lens;
       if(selLensEl) selLensEl.value = String(currentLens);
       Array.prototype.forEach.call(document.querySelectorAll('[data-lens]'), function(x){
@@ -7884,7 +8065,7 @@ function renderLive(c){
       var pill = document.getElementById('liveConnecting');
       var pillText = document.getElementById('liveConnectingText');
 
-      if(stream && stream.parentElement){
+      if(miotBound && stream && stream.isConnected){
         if(pill && pillText){
           pillText.textContent = (lens === 2 ? '正在切换至副摄 (全景)…' : '正在切换至主摄 (云台)…');
           pill.style.opacity = '1';
@@ -7944,12 +8125,17 @@ function renderLive(c){
       btnPtz.onclick = function(){
         var isColl = ptzEl.classList.toggle('is-collapsed');
         btnPtz.classList.toggle('is-active', !isColl);
+        btnPtz.setAttribute('aria-expanded', String(!isColl));
       };
     }
     if(ptzClose && ptzEl){
       ptzClose.onclick = function(){
         ptzEl.classList.add('is-collapsed');
-        if(btnPtz) btnPtz.classList.remove('is-active');
+        if(btnPtz){
+          btnPtz.classList.remove('is-active');
+          btnPtz.setAttribute('aria-expanded','false');
+          btnPtz.focus();
+        }
       };
     }
 
@@ -8039,12 +8225,7 @@ function renderLive(c){
         ptzMove(op, dir);
       };
     });
-    // 翻转面板
-    var ft = $("#ptzFlipToggle");
-    if(ft) ft.onclick = function(){
-      var panel = $("#ptzFlipPanel");
-      if(panel) panel.style.display = (panel.style.display === "none") ? "block" : "none";
-    };
+    // 云台方向校准使用面板内的可见控件。
     var fp = $("#flipPan");
     if(fp){
       fp.checked = ptzFlip().pan;
@@ -8065,7 +8246,7 @@ function renderLive(c){
 
     // 比例
     var sf = $("#selFit");
-    if(sf) sf.onchange = function(){ applyFit(this.value); };
+    if(sf) sf.onchange = function(){ applyFit(this.value); try{localStorage.setItem('micam.live.fit',this.value);}catch(e){} };
     // 画中画
     var bp = $("#btnPip");
     if(bp) bp.onclick = function(){
@@ -8203,31 +8384,45 @@ function loadSideThumbs(root, list){
     var did = img.dataset.sideThumb;
     var dev = (list || []).filter(function(x){ return x.did === did; })[0];
     if(dev && !dev.isOnline) return;   // 离线的不用取
-    var load = function(attempt){
-      if(!document.body.contains(img)) return;
+    var card=img.closest('.live-item');
+    var status=document.createElement('span');
+    status.className='live-thumb-status';
+    status.textContent='正在取图…';
+    card.appendChild(status);
+    function waitForThumb(attempt){
+      if(!img.isConnected || status.hidden) return;
+      status.textContent='暂未收到画面';
+      if(attempt<2) setTimeout(function(){load(attempt+1);},attempt===0?5000:12000);
+    }
+    function load(attempt){
+      if(!img.isConnected || status.hidden) return;
       fetch(apiUrl('/api/live/thumb?did=' + encodeURIComponent(did) + '&w=320'), { cache:'no-store' })
         .then(function(r){
-          if(r.status === 202){ if(attempt < 10) setTimeout(function(){ load(attempt+1); }, 3000); return null; }
-          if(!r.ok) throw new Error('http ' + r.status);
+          if(r.status===202 || !r.ok || !(r.headers.get('content-type')||'').startsWith('image/')) return null;
           return r.blob();
         })
         .then(function(b){
-          if(!b || !document.body.contains(img)) return;
-          if(img.src && img.src.indexOf('blob:') === 0) URL.revokeObjectURL(img.src);
-          img.src = URL.createObjectURL(b);
-        })
-        .catch(function(){});
-    };
+          if(!img.isConnected) return;
+          if(!b){waitForThumb(attempt);return;}
+          var src=URL.createObjectURL(b);
+          img.onload=function(){URL.revokeObjectURL(src);status.hidden=true;};
+          img.onerror=function(){URL.revokeObjectURL(src);waitForThumb(attempt);};
+          img.src=src;
+        }).catch(function(){waitForThumb(attempt);});
+    }
     setTimeout(function(){ load(0); }, i * 120);
   });
 }
 
 // applyFit 画面比例
-var liveFit = 'contain';
+var liveFit = matchMedia('(max-width: 700px) and (orientation: portrait)').matches ? 'contain' : 'cover';
+try {
+  var savedFit=localStorage.getItem('micam.live.fit');
+  if(['contain','cover','fill'].indexOf(savedFit)>=0) liveFit=savedFit;
+} catch(e){}
 function applyFit(v){
   liveFit = v;
-  var el = document.querySelector('#player video, #player img[data-live]');
-  if(el) el.style.objectFit = v;
+  document.querySelectorAll('#player video,#livePoster,#liveStreamImg').forEach(function(el){el.style.objectFit=v;});
 }
 
 // startLiveClock 顶栏时间每秒刷新
@@ -8337,7 +8532,16 @@ function curDev(){
   return (devices || []).filter(function(d){ return d.did === currentDid; })[0] || null;
 }
 
+function liveToggle(stopped){
+  var btn = document.getElementById('btnStop');
+  if(!btn) return;
+  btn.dataset.stopped = String(stopped);
+  btn.title = stopped?'重新播放':'停止播放';
+  btn.setAttribute('aria-label',btn.title);
+  btn.innerHTML = icon(stopped?'play':'pause',22)+'<span>'+(stopped?'播放':'停止')+'</span>';
+}
 function startLive(did){
+  liveToggle(false);
   resetLiveZoom();
   // 先查凭据（异常时给出明确提示，而不是一直「正在连接…」）
   try { liveCredGuard(did); } catch(e){}
@@ -8349,10 +8553,14 @@ function startLive(did){
   if(dev && !dev.isOnline){
     box.innerHTML = "<div class=\"player__ph\">"+icon("cam-off",40)+"<span>设备离线，无法播放</span></div>";
     if(st) st.textContent = "离线";
+    if($("#pbLive")) $("#pbLive").textContent="离线";
+    liveToggle(true);
     return;
   }
 
-  // 默认直接使用官方直连低延迟通道（完全免疫小米云端限流）
+  // This view uses the image stream. Keep the protocol label in sync.
+  liveMode = "mjpeg";
+  refreshLiveMode();
   startLiveMJPEG(did);
 }
 
@@ -8440,7 +8648,7 @@ function startLiveHLS(did){
     if(progTimer) clearInterval(progTimer);
   }
 
-  if(st) st.textContent = "连接中";
+  if(st){st.textContent="连接中";st.hidden=false;}
   if(hint) hint.textContent = "HLS 模式（2K 流畅）";
 
   // 说明：不再用抓拍图占位。
@@ -8456,7 +8664,7 @@ function startLiveHLS(did){
   function ok(){
     if(started) return;
     started = true;
-    if(st) st.textContent = "播放中";
+    if(st){st.textContent = "播放中";st.hidden=true;}
     clearProg();
 
     // 显式播放
@@ -8490,7 +8698,7 @@ function startLiveHLS(did){
     btn.onclick = function(){
       video.play().then(function(){
         btn.remove();
-        if(st) st.textContent = "播放中";
+        if(st){st.textContent = "播放中";st.hidden=true;}
       }).catch(function(){});
     };
     var box = document.getElementById("player");
@@ -8619,14 +8827,16 @@ function checkMiotBound(cb){
 function liveStreamURL(did, fps, w, lens){
   // 官方直连通道为绝对首选（彻底免疫小米云端 miss_get_vendor 限流，支持 HEVC 与双摄切换）
   var q = (w === 640) ? 1 : 3;
-  return apiUrl('/api/miot/live?did=' + encodeURIComponent(did)
+  return apiUrl((miotBound ? '/api/miot/live?did=' : '/api/live/mjpeg?did=') + encodeURIComponent(did)
     + '&fps=' + (fps || 15) + '&w=' + (w === undefined ? 1280 : w)
     + '&q=' + q
     + '&channel=' + ((lens || 1) >= 2 ? 2 : 1));
 }
 
 // MJPEG 播放（兼容模式）
+var disposeLiveImage = null;
 function startLiveMJPEG(did){
+  if(disposeLiveImage) disposeLiveImage();
   var box = $("#player");
   var st = $("#liveState");
   var hint = $("#liveHint");
@@ -8636,7 +8846,8 @@ function startLiveMJPEG(did){
   var devObj = devList.find(function(x){ return x.did === did; });
   var isTutk = devObj && (devObj.model === 'chuangmi.camera.ipc009' || devObj.protocol === 'tutk');
 
-  if(st) st.textContent = "连接中";
+  if(st){st.textContent="连接中";st.hidden=false;}
+  if($("#pbLive")) $("#pbLive").textContent="连接中";
   if(hint) hint.textContent = "正在建立实时视频流…";
 
   // 极速秒开设计（零黑屏、零转圈、无缝切流）：
@@ -8659,12 +8870,19 @@ function startLiveMJPEG(did){
     +   "</div>"
     + "</div>";
 
+  applyFit(liveFit);
   var poster = document.getElementById("livePoster");
   var stream = document.getElementById("liveStreamImg");
   var pill = document.getElementById("liveConnecting");
   var pillText = document.getElementById("liveConnectingText");
   var pbLive = document.getElementById("pbLive");
 
+  if(poster && !isSubLens && matchMedia('(max-width:700px) and (orientation:portrait)').matches){
+    var ambient=poster.cloneNode(false);
+    ambient.removeAttribute('id'); ambient.removeAttribute('style');
+    ambient.className='live-ambient'; ambient.alt='';
+    poster.before(ambient);
+  }
   if(poster){
     poster.onerror = function(){
       this.style.display = "none";
@@ -8672,10 +8890,18 @@ function startLiveMJPEG(did){
   }
 
   var frameRevealed = false;
-  var retryCount = 0;
-  var maxRetries = 10;
   var reconnectTimer = null;
-
+  var disposed = false;
+  disposeLiveImage = function(){
+    disposed = true;
+    stream.onload = stream.onerror = null;
+    stream.removeAttribute('src');
+    clearInterval(checkTimer);
+    clearTimeout(safetyTimer);
+    clearTimeout(reconnectTimer);
+    clearTimeout(liveTimer);
+    disposeLiveImage = null;
+  };
   var safetyTimer = setTimeout(function(){
     if(!frameRevealed && pillText){
       pillText.textContent = "正在等待摄像头响应画面…";
@@ -8683,7 +8909,7 @@ function startLiveMJPEG(did){
   }, 3500);
 
   function revealLiveStream(){
-    if(frameRevealed) return;
+    if(disposed || frameRevealed) return;
     frameRevealed = true;
     if(safetyTimer) { clearTimeout(safetyTimer); safetyTimer = null; }
     if(checkTimer) { clearInterval(checkTimer); checkTimer = null; }
@@ -8698,49 +8924,37 @@ function startLiveMJPEG(did){
       pill.style.opacity = "0";
       pill.style.pointerEvents = "none";
     }
-    if(st) st.textContent = "播放中";
+    if(st){st.textContent = "播放中";st.hidden=true;}
     if(hint) hint.textContent = "";
     if(pbLive) pbLive.innerHTML = "<span class=\"status-dot is-online\"></span>LIVE";
   }
 
   function scheduleReconnect(reason){
-    frameRevealed = false;
-    if(stream) stream.style.opacity = "0";
-    if(poster) poster.style.opacity = "1";
-    if(pill) {
-      pill.style.opacity = "1";
+    if(disposed || !stream.isConnected) return;
+    var hadPicture=frameRevealed;
+    // Reconnect an interrupted stream once. Do not loop on a camera that
+    // never produced a frame, as a stalled camera can exhaust session slots.
+    disposeLiveImage();
+    stream.style.opacity='0';
+    if(poster) poster.style.opacity='0';
+    var ambient=box.querySelector('.live-ambient');
+    if(ambient) ambient.remove();
+    if(st){st.hidden=false;st.textContent=hadPicture?'连接中断':'暂无画面';}
+    if(hint) hint.textContent=reason;
+    if(pbLive) pbLive.textContent='未连接';
+    pill.style.opacity='1';
+    pill.style.pointerEvents='auto';
+    pill.innerHTML='<span>'+(hadPicture?'画面中断，正在重连…':'暂未收到画面')+'</span><button class="live-retry" type="button">重新连接</button>';
+    function retry(){
+      if(pill.isConnected && page==='live' && currentDid===did) startLiveMJPEG(did);
     }
-    if(retryCount >= maxRetries){
-      if(pill) {
-        pill.innerHTML = "<span class=\"status-dot is-offline\"></span><span style=\"cursor:pointer\">连线异常，点击重新连接</span>";
-        pill.style.borderColor = "rgba(255,77,79,.4)";
-        pill.style.pointerEvents = "auto";
-        pill.onclick = function(){
-          retryCount = 0;
-          startLiveMJPEG(did);
-        };
-      }
-      if(st) st.textContent = "连接异常";
-      if(hint) hint.textContent = "摄像头当前无法建立连接，请点击重试或检查设备网络";
-      if(reconnectTimer) clearTimeout(reconnectTimer);
-      reconnectTimer = setTimeout(function(){
-        if(!stream || !stream.parentElement) return;
-        retryCount = 0;
-        startLiveMJPEG(did);
-      }, 15000);
-      return;
-    }
-    retryCount++;
-    var delay = retryCount === 1 ? 1500 : (retryCount === 2 ? 3000 : 5000);
-    if(pillText) pillText.textContent = "正在重新连线 (重试 " + retryCount + ")…";
-    if(st) st.textContent = "连接中";
-    if(hint) hint.textContent = reason || "摄像头握手中…";
-
-    if(reconnectTimer) clearTimeout(reconnectTimer);
-    reconnectTimer = setTimeout(function(){
-      if(!stream || !stream.parentElement) return;
-      stream.src = liveStreamURL(did, 15, liveWidth, currentLens) + '&_t=' + Date.now();
-    }, delay);
+    pill.querySelector('button').onclick=retry;
+    if(hadPicture) reconnectTimer=setTimeout(retry,3000);
+    disposeLiveImage=function(){
+      clearTimeout(reconnectTimer);
+      pill.querySelector('button').onclick=null;
+      disposeLiveImage=null;
+    };
   }
 
   // 真实帧检测：自然宽高或首帧加载触发
@@ -8769,12 +8983,16 @@ function startLiveMJPEG(did){
   if(liveTimer) clearTimeout(liveTimer);
   liveTimer = setTimeout(function(){
     if(!frameRevealed){
-      scheduleReconnect("首帧等待超时，自动重连…");
+      scheduleReconnect("首帧等待超时，请重新连接");
     }
   }, 25000);
 }
 
 function stopLive(){
+  liveToggle(true);
+  if(disposeLiveImage) disposeLiveImage();
+  if(ptzQueued) ptzQueued.length = 0;
+  if(liveClockTimer){ clearInterval(liveClockTimer); liveClockTimer = null; }
   if(liveTimer){ clearTimeout(liveTimer); liveTimer = null; }
   var box = $("#player");
   if(box){
@@ -8783,30 +9001,22 @@ function stopLive(){
     box.innerHTML = "<div class=\"player__ph\">"+icon("play",40)+"<span>已停止</span></div>";
   }
   var st = $("#liveState");
-  if(st) st.textContent = "已停止";
+  if(st){st.textContent = "已停止";st.hidden=false;}
+  if($("#pbLive")) $("#pbLive").textContent="已停止";
 }
 
-// stopGrid 离开多路预览时停掉资源。
-//
-// 注意：网格的刷新定时器是局部变量，外部清不掉，
-// 所以这里做两件能做的事：
-//   1. 清掉网格里的 img/video 的 src（断掉 MJPEG/HLS 连接，这是最占资源的）
-//   2. 清掉可能挂在全局上的定时器
-//
-// 这段是防御性实现 —— 之前 stopGrid 被调用但从未定义，
-// 导致每次点导航都抛 ReferenceError，整个导航失效。
+// The grid owns its clock, patrol, polling and fullscreen handler.
+var gridLifetime = null;
 function stopGrid(){
-  // 1) 清掉全局定时器（有就清）
-  try {
-    if(typeof gridTimer !== 'undefined' && gridTimer){ clearInterval(gridTimer); gridTimer = null; }
-    if(typeof patrolTimer !== 'undefined' && patrolTimer){ clearInterval(patrolTimer); patrolTimer = null; }
-  } catch(e){}
+  if(gridLifetime){ gridLifetime.abort(); gridLifetime = null; }
+  if(gridTimers) gridTimers.splice(0).forEach(function(timer){ clearInterval(timer); });
+  if(gridPatrolTimer){ clearInterval(gridPatrolTimer); gridPatrolTimer = null; }
 
   // 2) 断掉网格里的媒体连接
   var box = document.getElementById('gridBody') || document.getElementById('content');
   if(box){
     Array.prototype.forEach.call(box.querySelectorAll('.gtile img, .gtile video'), function(el){
-      try { if(el.tagName === 'VIDEO'){ el.pause(); } el.removeAttribute('src'); el.src = ''; } catch(e){}
+      try { el.onload = el.onerror = null; if(el.tagName === 'VIDEO'){ el.pause(); } el.removeAttribute('src'); } catch(e){}
     });
   }
   // 3) 关掉聚焦态
@@ -8894,7 +9104,7 @@ function ptzMove(op, dir){
   var el = document.querySelector('[data-ptz][data-dir="' + key + '"]');
   if(el){ el.classList.add("is-active"); setTimeout(function(){ el.classList.remove("is-active"); }, 600); }
 
-  ptzQueued.push(op);
+  ptzQueued.push({did:currentDid, lens:currentLens, operation:op});
   if(!ptzBusy) ptzFlush();
 }
 
@@ -8903,19 +9113,21 @@ function ptzFlush(){
   if(ptzBusy || !ptzQueued.length) return;
   ptzBusy = true;
 
-  var op = ptzQueued.shift();
-  var info = $("#ptzInfo");
-  var timeoutId = setTimeout(function(){
+  var command = ptzQueued.shift();
+  if(page !== "live" || currentDid !== command.did || currentLens !== command.lens){
     ptzBusy = false;
-    // 后端现在会在"连接被预览抢走"时自动重试最多 2 次，
-    // 所以前端超时要从 8 秒放宽到 15 秒，否则会先于后端重试结束就报超时。
-    if(info) info.textContent = "云台：超时（摄像头可能忙，请稍后重试）";
     ptzFlush();
+    return;
+  }
+  var info = $("#ptzInfo");
+  var controller = new AbortController();
+  var timeoutId = setTimeout(function(){
+    controller.abort();
   }, 15000);
 
   api("/api/ptz/move", {
     method:"POST", headers:{"Content-Type":"application/json"},
-    body: JSON.stringify({did: currentDid, operation: op, lens: currentLens})
+    signal:controller.signal, body:JSON.stringify(command)
   }).then(function(r){
     clearTimeout(timeoutId);
     ptzBusy = false;
@@ -8941,7 +9153,8 @@ function ptzFlush(){
     clearTimeout(timeoutId);
     ptzBusy = false;
     if(info){
-      var msg = (e && e.message) ? e.message : "请求失败";
+      var msg = controller.signal.aborted ? "请求超时，请先确认镜头位置" : ((e && e.message) || "请求失败");
+      if(controller.signal.aborted){ info.textContent = msg; ptzQueued.length = 0; return; }
       if(msg.indexOf("限流") !== -1 || msg.indexOf("静默") !== -1 || msg.indexOf("超时") !== -1){
         info.innerHTML = "云台：失败（" + esc(msg) + "） <a href='javascript:;' id='ptzRetryBtn' style='color:var(--accent);text-decoration:underline;margin-left:4px;'>立即重试</a>";
         var btn = document.getElementById("ptzRetryBtn");
@@ -8999,7 +9212,7 @@ function doRenderRecordingsUI(c, cfg){
     ? files.filter(function(f){ return f.date === recState.date; })
     : files;
 
-  if(dayFiles.length === 0 && files.length > 0){
+  if(dayFiles.length === 0 && files.length > 0 && !recState.targetTime){
     recState.date = files[0].date;
     dayFiles = files.filter(function(f){ return f.date === recState.date; });
   }
@@ -9018,22 +9231,16 @@ function doRenderRecordingsUI(c, cfg){
         break;
       }
     }
-    if(!matched && dayFiles.length){
-      var minDiff = 1e9;
-      dayFiles.forEach(function(fObj){
-        var fStart = timeToSec(fObj.startTime);
-        var diff = Math.abs(fStart - tSec);
-        if(diff < minDiff){ minDiff = diff; matched = fObj; }
-      });
-    }
     if(matched){
       recState.file = matched.name;
       recState.pendingSeek = seekSec;
     }
   } else {
-    if(!recState.file && dayFiles.length) recState.file = dayFiles[0].name;
+    if(!recState.file && dayFiles.length){recState.file = dayFiles[0].name;recState.activeDev=dayFiles[0].dev||'';}
   }
 
+  if(recState.targetTime && !recState.file) toast('该设备在所选时刻没有对应录像','warn');
+  recState.targetTime=''; recState.targetDid='';
   var devOpts = '<option value="">全部设备</option>' + (devices||[]).map(function(d){
     var n = d.name;
     return '<option value="' + esc(n) + '"' + (recState.dev === n ? ' selected' : '') + '>' + esc(n) + '</option>';
@@ -9051,7 +9258,7 @@ function doRenderRecordingsUI(c, cfg){
     // 视觉分组：左边是「筛选」（选设备），右边是「管理类操作」
     +     '<select class="input ev-sel" id="recDev">' + devOpts + '</select>'
     +     '<span class="acts-sep" aria-hidden="true"></span>'
-    +     '<button class="btn" id="btnClean">' + icon('trash',14) + '清理过期</button>'
+    +     '<button class="btn" id="btnClean">' + icon('trash',14) + '清理预览</button>'
     +     '<button class="btn" id="btnExportMgr">' + icon('inbox',14) + '导出管理</button>'
     +   '</div>'
     + '</div>'
@@ -9060,10 +9267,11 @@ function doRenderRecordingsUI(c, cfg){
 
     // 左：日历
     +   '<aside class="pb-side">'
-    +     '<div class="pb-side__title">' + icon('calendar',14) + '录像日历</div>'
+    +     '<div class="pb-switch"><button type="button" aria-pressed="true" id="showMoments">当日事件</button><button type="button" aria-pressed="false" id="showDates">录像日历</button></div>'
+    +     '<div id="pbMoments" aria-live="polite">正在读取事件…</div>'
     +     '<div class="pb-cal" id="pbCal"></div>'
     +     (cfg && cfg.Enabled
-            ? '<div class="pb-rec-on"><span class="pb-rec-pulse"></span>正在录制</div>'
+            ? '<div class="pb-rec-on"><span class="pb-rec-pulse"></span>已启用录制</div>'
             : '<div class="pb-rec-off">' + icon('stop',13) + '未开启录制</div>')
     +   '</aside>'
 
@@ -9098,8 +9306,8 @@ function doRenderRecordingsUI(c, cfg){
     +           '<button class="pbar-btn" id="btnFrameBack" title="上一帧（←）">' + icon('chevron-left',15) + '<span>上一帧</span></button>'
     +           '<button class="pbar-btn" id="btnFrameFwd" title="下一帧（→）">' + icon('chevron-right',15) + '<span>下一帧</span></button>'
     +           '<button class="pbar-btn" id="btnSnap" title="保存当前画面为图片">' + icon('camera',15) + '<span>截图</span></button>'
-    +           '<button class="pbar-btn" id="btnExportClip">' + icon('film',15) + '<span>导出片段</span></button>'
-    +           '<button class="pbar-btn" id="btnDownload">' + icon('download',15) + '<span>下载</span></button>'
+    +           '<button class="pbar-btn" id="btnExportClip" title="导出片段">' + icon('film',15) + '<span>导出片段</span></button>'
+    +           '<button class="pbar-btn" id="btnDownload" title="下载">' + icon('download',15) + '<span>下载</span></button>'
     +         '</div>'
     +         '<div class="player__bar-r">'
     +           '<button class="pbar-btn pbar-btn--icon" id="btnMute" title="静音/取消静音">' + icon('volume',15) + '</button>'
@@ -9122,6 +9330,15 @@ function doRenderRecordingsUI(c, cfg){
     + '</div>'
     + '</div>';
 
+  var side=c.querySelector('.pb-side');
+  function replayPanel(dates){
+    side.classList.toggle('show-calendar',dates);
+    c.querySelector('#showDates').setAttribute('aria-pressed',String(dates));
+    c.querySelector('#showMoments').setAttribute('aria-pressed',String(!dates));
+  }
+  c.querySelector('#showDates').onclick=function(){replayPanel(true);};
+  c.querySelector('#showMoments').onclick=function(){replayPanel(false);};
+  replayPanel(!files.length && !!dates.length);
   paintCalendar(c);
   paintFiles(c);
   paintTimeline24(c);
@@ -9135,40 +9352,38 @@ function doRenderRecordingsUI(c, cfg){
   }
 }
 
-function renderRecordings(c){
-  var hasCache = (recState.dates && recState.dates.length && recState.files && recState.files.length);
-  if(hasCache){
-    // SWR 极致体验：利用内存已有数据瞬间完成渲染（0毫秒无感切换）
-    doRenderRecordingsUI(c, recState.__lastCfg || { Enabled: true });
-  } else {
-    c.innerHTML = '<div class="page__inner">' + loading('加载录像…') + '</div>';
+var replayRequest = 0, replayKeys = null;
+function disposeReplay(){
+  replayRequest++; recLoadSeq++;
+  if(replayKeys){ replayKeys.abort(); replayKeys = null; }
+  clearTimeout(recCachePollTimer); clearTimeout(window._recWatchdogTimer);
+  var v = document.getElementById('recVideo');
+  if(v){ v.pause(); v.removeAttribute('src'); v.load(); }
+  window._currentRecKey = '';
+}
+async function renderRecordings(c){
+  disposeReplay();
+  var ticket = replayRequest;
+  c.innerHTML = '<div class="page__inner">' + loading('加载录像…') + '</div>';
+  try {
+    var st = await loadDevices();
+    if(!c.isConnected || ticket !== replayRequest) return;
+    if(recState.targetDid){
+      var target = devices.find(function(d){ return d.did === recState.targetDid; });
+      if(!target) throw new Error(st.error || '找不到对应摄像头，无法定位回放');
+      recState.dev = target.name;
+    }
+    var query = recState.dev ? '?name=' + encodeURIComponent(recState.dev) : '';
+    var res = await Promise.all([api('/api/recordings'),api('/api/recordings/dates'+query),api('/api/recordings/list'+query)]);
+    if(!c.isConnected || ticket !== replayRequest) return;
+    recState.dates = res[1].dates || [];
+    recState.files = res[2].files || [];
+    recState.allEvents = null;
+    if(!recState.files.some(function(f){return f.name===recState.file && f.date===recState.date;})) recState.file = null;
+    doRenderRecordingsUI(c,res[0].config || {});
+  } catch(e) {
+    if(c.isConnected && ticket===replayRequest) c.innerHTML = '<div class="page__inner">' + errorCard(e, function(){renderRecordings(c);}) + '</div>';
   }
-
-  Promise.all([
-    api('/api/recordings'),
-    api('/api/recordings/dates'),
-    api('/api/recordings/list' + (recState.dev ? '?name=' + encodeURIComponent(recState.dev) : '')),
-    loadDevices()
-  ]).then(function(res){
-    var cfg   = res[0].config || {};
-    var dates = (res[1].dates) || [];
-    var files = (res[2].files) || [];
-    recState.__lastCfg = cfg;
-    recState.dates = dates;
-    recState.files = files;
-
-    if(!hasCache){
-      doRenderRecordingsUI(c, cfg);
-    } else {
-      // 后台静默刷新日历与时间轴，不阻断正在播放的画面与交互
-      paintCalendar(c);
-      paintTimeline24(c);
-    }
-  }).catch(function(e){
-    if(!hasCache){
-      c.innerHTML = '<div class="page__inner">' + errorCard(e, function(){ renderRecordings(c); }) + '</div>';
-    }
-  });
 }
 
 // paintCalendar 左侧录像日历
@@ -9490,7 +9705,12 @@ function bindReplay(c){
   }
 
   var dv = document.getElementById('recDev');
-  if(dv) dv.onchange = function(){ recState.dev = this.value; recState.file = null; renderRecordings(c); };
+  if(dv) dv.onchange = function(){
+    recState.dev = this.value;
+    recState.activeDev = recState.targetDid = recState.targetTime = recState.date = '';
+    recState.file = recState.pendingSeek = null;
+    renderRecordings(c);
+  };
 
   var v = document.getElementById('recVideo');
   var bPlay = document.getElementById('btnPlayPause');
@@ -9639,11 +9859,12 @@ function bindReplay(c){
   var ff = document.getElementById('btnFrameFwd');
   if(ff) ff.onclick = function(){ stepFrame(1); };
 
-  // 键盘 ←/→ 逐帧，空格播放/暂停（输入框内不拦截）
+  if(replayKeys) replayKeys.abort();
+  replayKeys = new AbortController();
   document.addEventListener('keydown', function(e){
-    if(page !== 'recordings') return;
+    if(page !== 'recordings' || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || _modalEl || !v || !v.isConnected) return;
     var tg = e.target || {};
-    if(/^(INPUT|SELECT|TEXTAREA)$/.test(tg.tagName || '')) return;
+    if(tg.isContentEditable || /^(BUTTON|A|INPUT|SELECT|TEXTAREA)$/.test(tg.tagName || '')) return;
     if(e.key === 'ArrowLeft'){ e.preventDefault(); stepFrame(-1); }
     else if(e.key === 'ArrowRight'){ e.preventDefault(); stepFrame(1); }
     else if(e.code === 'Space' || e.key === ' '){
@@ -9651,7 +9872,7 @@ function bindReplay(c){
       var v2 = document.getElementById('recVideo');
       if(v2){ if(v2.paused){ v2.play().catch(function(){}); } else { v2.pause(); } }
     }
-  });
+  }, {signal:replayKeys.signal});
 
   // ---- 截图当前画面（用户反馈第 5 条）----
   // 用于举报/留证：把 video 当前帧画到 canvas 再下载为 PNG。
@@ -9700,34 +9921,10 @@ function findRecFileObj(target){
   if(typeof target === 'object' && target.name && target.url) return target;
   var name = String(target);
   var list = recState.files || [];
-  // 1. 严格匹配 dev + date + name
-  var f = list.filter(function(x){
-    var matchDev = !recState.dev || x.dev === recState.dev || (x.device && x.device === recState.dev);
-    var matchDate = !recState.date || x.date === recState.date;
-    return x.name === name && matchDev && matchDate;
-  })[0];
-  if(f) return f;
-  // 2. 匹配 date + name
-  f = list.filter(function(x){
-    return x.name === name && (!recState.date || x.date === recState.date);
-  })[0];
-  if(f) return f;
-  // 3. 匹配 dev + name
-  f = list.filter(function(x){
-    return x.name === name && (!recState.dev || x.dev === recState.dev || (x.device && x.device === recState.dev));
-  })[0];
-  if(f) return f;
-  // 4. 兜底任意同名
-  var loose = list.filter(function(x){ return x.name === name; })[0];
-  if(loose) return loose;
-  // 5. 兜底构造有效录像对象，防止空指针导致播放器挂起黑屏
-  return {
-    name: name,
-    dev: recState.dev || '',
-    date: recState.date || '',
-    duration: 300,
-    url: '/api/recordings/play?name=' + encodeURIComponent(recState.dev || '') + '&date=' + encodeURIComponent(recState.date || '') + '&file=' + encodeURIComponent(name)
-  };
+  var device = recState.dev || recState.activeDev;
+  return list.find(function(f){
+    return f.name===name && (!recState.date || f.date===recState.date) && (!device || f.dev===device || f.device===device);
+  }) || null;
 }
 
 function curRecFileObj(){
@@ -9907,7 +10104,7 @@ function playRecFile(target, seekSec){
       var seekDone = false;
       function applySeek(){
         if(seekDone) return;
-        if(v.src && v.src.indexOf(encodeURIComponent(f.name)) < 0) return;
+        if(thisLoadSeq !== recLoadSeq || !v.isConnected) return;
         try {
           if(isStaticMP4Cache(v, f.duration)){
             seekDone = true;
@@ -10047,19 +10244,9 @@ function restorePos(f, v){
 }
 
 // ---- 清理 ----
+// Keep one cleanup flow. Opening it never sends a deletion request.
 function cleanupRecordings(){
-  api('/api/recordings/cleanup-preview').then(function(d){
-    if(!d.fileCount){ toast('没有可清理的文件（保留 ' + d.keepDays + ' 天）', 'ok'); return; }
-    if(!confirm('将清理 ' + d.fileCount + ' 个文件，释放 ' + fmtSizeMB(d.totalMB) + '\n保留最近 ' + d.keepDays + ' 天\n\n确定？')) return;
-    api('/api/recordings/cleanup', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({ days: String(d.keepDays || 7), allPools: true })
-    }).then(function(r){
-      toast('已清理 ' + (r.deleted||0) + ' 个，释放 ' + fmtSizeMB(r.freedMB||0), 'ok');
-      setTimeout(function(){ page='recordings'; render(); }, 1200);
-    }).catch(function(e){ toast('清理失败：' + e.message, 'err'); });
-  }).catch(function(e){ toast('查询失败：' + e.message, 'err'); });
+  stTab='clean'; page='storage'; renderMenu(); render();
 }
 
 // ---- 导出片段 ----
@@ -10071,9 +10258,12 @@ function exportClip(){
   if(from === null) return;
   var dur = prompt('持续多少秒？', '10');
   if(dur === null) return;
+  if(!from.trim() || !isFinite(Number(from)) || Number(from)<0 || !isFinite(Number(dur)) || Number(dur)<=0 || !(f.dev || recState.dev)){
+    toast('请检查设备、起始时间和时长','warn'); return;
+  }
   api('/api/recordings/export', {
     method:'POST', headers:{'Content-Type':'application/json'},
-    body: JSON.stringify({ name: recState.dev || f.name, file: f.name, date: f.date, start: parseFloat(from), duration: parseFloat(dur) })
+    body: JSON.stringify({ name: f.dev || recState.dev, file: f.name, date: f.date, start: parseFloat(from), duration: parseFloat(dur) })
   }).then(function(){ toast('已开始导出', 'ok'); showExportManager(); })
     .catch(function(e){ toast('导出失败：' + e.message, 'err'); });
 }
@@ -10096,7 +10286,7 @@ function renderStorage(c){
   Promise.all([
     api('/api/storage/detail').catch(function(){ return null; }),
     api('/api/recordings/cache').catch(function(){ return {}; }),
-    api('/api/storage/cleanup-preview').catch(function(){ return {}; }),
+    Promise.resolve({}),
     api('/api/ui/config').catch(function(){ return {}; }),
     api('/api/storage/locations').catch(function(){ return {}; }),
   ]).then(function(res){
@@ -11147,16 +11337,7 @@ function bindStorage(c, cams){
   };
 
   var cg = document.getElementById('stCleanGo');
-  if(cg) cg.onclick = function(){
-    if(!confirm('确认清理过期录像？\n\n此操作不可恢复。')) return;
-    api('/api/recordings/cleanup', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({ days: '7', allPools: true })
-    })
-      .then(function(r){ toast('已清理 ' + (r.deleted||0) + ' 个文件，释放 ' + Math.round(r.freedMB||0) + ' MB', 'ok'); render(); })
-      .catch(function(e){ toast('清理失败：' + e.message, 'err'); });
-  };
+  if(cg) cg.onclick = cleanupRecordings;
   var cp = document.getElementById('stCleanPre');
   if(cp) cp.onclick = function(){
     var el = document.querySelector('.st-clean');
@@ -11219,15 +11400,28 @@ function bindStorage(c, cams){
   var cleanEstDetail = document.getElementById('stCleanEstDetail');
   var cleanEstStatus = document.getElementById('stCleanEstStatus');
 
-  var cleanDebounceTimer = null;
+  var cleanDebounceTimer = null, previewId = 0, approvedScope = null, cleaning = false;
+  function cleanupScope(){
+    return { days:cleanDays.value, device:cleanDev ? cleanDev.value : '', protectAI:cleanAI ? cleanAI.checked : true,
+      cleanCache:cleanCache ? cleanCache.checked : false, allPools:cleanPools ? cleanPools.checked : true };
+  }
+  function expirePreview(){
+    previewId++; approvedScope = null; cleanSubmit.disabled = true;
+    if(cleanEstGB) cleanEstGB.textContent = '—';
+    if(cleanEstFiles) cleanEstFiles.textContent = '';
+    if(cleanEstDetail) cleanEstDetail.textContent = '正在计算所选范围…';
+    if(cleanSubmitTxt) cleanSubmitTxt.textContent = '正在估算…';
+  }
   function updateCleanPreview(){
-    if(!cleanDays || !cleanSubmit) return;
+    if(!cleanDays || !cleanSubmit || cleaning) return;
+    expirePreview();
+    var ticket=previewId, scope=cleanupScope();
     if(cleanEstStatus) cleanEstStatus.textContent = '计算中...';
     var days = cleanDays.value;
     var dev = cleanDev ? cleanDev.value : '';
     var ai = cleanAI ? (cleanAI.checked ? 'true' : 'false') : 'true';
     var cache = cleanCache ? (cleanCache.checked ? 'true' : 'false') : 'false';
-    var pools = cleanPools ? (cleanPools.checked ? 'true' : 'false') : 'true';
+    var pools = cleanPools && !cleanPools.checked ? '0' : '1';
 
     var query = '?days=' + encodeURIComponent(days)
       + '&device=' + encodeURIComponent(dev)
@@ -11236,6 +11430,9 @@ function bindStorage(c, cams){
       + '&allPools=' + encodeURIComponent(pools);
 
     api('/api/storage/cleanup-preview' + query).then(function(r){
+      if(ticket !== previewId || !cleanSubmit.isConnected || cleaning) return;
+      if(!Number.isInteger(r.fileCount) || r.days!==days) throw new Error('清理估算与当前范围不符');
+      approvedScope = scope;
       if(cleanEstStatus) cleanEstStatus.textContent = '就绪';
       var recGB = r.totalGB || ((r.totalMB || 0) / 1024);
       var files = r.fileCount || 0;
@@ -11277,6 +11474,10 @@ function bindStorage(c, cams){
       }
       if(cleanEstDetail) cleanEstDetail.innerHTML = details.join('<br>') || '可立即释放存储空间';
     }).catch(function(err){
+      if(ticket !== previewId || !cleanSubmit.isConnected) return;
+      expirePreview();
+      if(cleanEstDetail) cleanEstDetail.textContent = err.message;
+      if(cleanSubmitTxt) cleanSubmitTxt.textContent = '请调整范围后重新估算';
       if(cleanEstStatus) cleanEstStatus.textContent = '查询失败';
     });
   }
@@ -11284,6 +11485,7 @@ function bindStorage(c, cams){
   [cleanDays, cleanDev, cleanAI, cleanCache, cleanPools].forEach(function(el){
     if(el){
       el.onchange = function(){
+        expirePreview();
         clearTimeout(cleanDebounceTimer);
         cleanDebounceTimer = setTimeout(updateCleanPreview, 150);
       };
@@ -11297,6 +11499,7 @@ function bindStorage(c, cams){
 
   if(cleanSubmit){
     cleanSubmit.onclick = function(){
+      if(cleaning || !approvedScope || JSON.stringify(approvedScope)!==JSON.stringify(cleanupScope())) return;
       var days = cleanDays ? cleanDays.value : '7';
       var dev = cleanDev ? cleanDev.value : '';
       var ai = cleanAI ? cleanAI.checked : true;
@@ -11308,29 +11511,27 @@ function bindStorage(c, cams){
       var confirmMsg = '确认执行深度录像清理？\n\n'
         + '· 清理范围: ' + rangeTxt + '\n'
         + '· 目标设备: ' + (dev || '全部摄像头') + '\n'
+        + '· 存储池: ' + (pools ? '全部纳管存储池' : '当前写入目录') + '\n'
+        + '· 清空全部转码缓存: ' + (cache ? '是' : '否') + '\n'
         + '· 预计释放: ' + gbTxt + '\n'
         + '· AI 事件保护: ' + (ai ? '已保护（不删除告警片段）' : '未保护') + '\n\n'
         + '清理后相关录像文件将永久删除且不可恢复，是否继续？';
 
       if(!confirm(confirmMsg)) return;
 
-      cleanSubmit.disabled = true;
+      cleaning = true; cleanSubmit.disabled = true;
       api('/api/recordings/cleanup', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({
-          days: String(days),
-          device: dev,
-          protectAI: ai,
-          cleanCache: cache,
-          allPools: pools,
-        })
+        body: JSON.stringify(approvedScope)
       }).then(function(res){
-        toast('清理完成：已删除 ' + (res.deleted || 0) + ' 个文件，释放 ' + fmtGB(res.freedGB || ((res.freedMB || 0)/1024)) + ' 空间', 'ok');
-        setTimeout(function(){ renderStorage(c); }, 800);
+        var summary = '已删除 ' + (res.deleted || 0) + ' 个录像文件，释放 ' + fmtGB(res.freedGB || ((res.freedMB || 0)/1024));
+        if(res.failed) toast(summary + '，另有 ' + res.failed + ' 项清理失败，请检查存储权限','warn');
+        else toast('清理完成：' + summary, 'ok');
+        setTimeout(function(){ if(c.isConnected) renderStorage(c); }, 800);
       }).catch(function(err){
         toast('清理失败: ' + err.message, 'err');
-        cleanSubmit.disabled = false;
+        cleaning = false; updateCleanPreview();
       });
     };
   }
@@ -12175,7 +12376,7 @@ function renderWizard(c){
 //   2. 局域网是 http 访问，**不是安全上下文**，navigator.clipboard 在
 //      http://192.168.x.x 下是 undefined —— 复制必须有 execCommand 回退
 
-var devTab = 'overview';
+
 var devSt = null;        // /api/dev/status
 var devTokens = [];      // /api/dev/tokens
 var devLogs = [];        // /api/dev/logs
@@ -12249,6 +12450,7 @@ function devSubtitle(){
 }
 
 function paintDev(c){
+  if(page === 'dev') syncRouteToUrl();
   c.innerHTML = '<div class="page__inner">'
 
     + '<div class="list-head">'
@@ -13694,7 +13896,7 @@ function devNum(n){
 //   中：当前 Tab 的设置分组
 //   右：另外三个 Tab 的摘要卡（带跳转）
 
-var setTab = 'general';
+
 var setCfg = null;
 var setSum = null;
 
@@ -13702,12 +13904,13 @@ function renderSettings(c){
   c.innerHTML = '<div class="page__inner">' + loading('加载设置…') + '</div>';
 
   Promise.all([
-    api('/api/ui/config').catch(function(){ return {}; }),
-    api('/api/notify/config').catch(function(){ return {}; }),
+    api('/api/ui/config'),
+    api('/api/notify/config'),
     api('/api/ai/status').catch(function(){ return {}; }),
-    api('/api/recordings/config').catch(function(){ return {}; }),
+    api('/api/recordings/config'),
     api('/api/system/runtime').catch(function(){ return {}; }),
   ]).then(function(res){
+    if(!c.isConnected) return;
     setCfg = (res[0] && res[0].config) || {};
     setSum = (res[0] && res[0].summary) || {};
     setNotify = res[1] || {};
@@ -14774,6 +14977,7 @@ function bindSetMain(){
 }
 
 function saveUI(patch){
+  var owner = document.getElementById('content');
   api('/api/ui/config', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(patch) })
     .then(function(r){
       if(r.warn) toast(r.warn, 'warn'); else toast('已保存', 'ok');
@@ -14782,7 +14986,7 @@ function saveUI(patch){
         window.__MICAM_UI__ = r.config;
       }
       // 刷新右卡（有些值影响摘要）
-      api('/api/ui/config').then(function(d){ setSum = d.summary || {}; paintSettings(document.getElementById('content')); });
+      if(owner.isConnected && page === 'settings') return api('/api/ui/config').then(function(d){ if(owner.isConnected && page === 'settings'){ setSum = d.summary || {}; paintSettings(owner); } });
     })
     .catch(function(e){ toast('保存失败：' + e.message, 'err'); });
 }
@@ -14947,17 +15151,7 @@ function stopRec(did){
   api("/api/recordings/stop", {
     method:"POST", headers:{"Content-Type":"application/json"},
     body: JSON.stringify({did:did})
-  }).then(function(){ toast("已停止录像","ok"); render(); });
-}
-
-function cleanup(){
-  api("/api/recordings/cleanup", {
-    method: "POST",
-    headers: {"Content-Type": "application/json"},
-    body: JSON.stringify({ days: "7", allPools: true })
-  }).then(function(r){
-    toast("已清理 "+(r.deleted||0)+" 个文件，释放 "+(r.freedMB||0)+" MB","ok");
-  });
+  }).then(function(){ toast("已停止录像","ok"); render(); }).catch(function(e){ toast(e.message,'err'); });
 }
 
 // ===== 添加小米账号（扫码 / 账号密码）=====
@@ -15741,7 +15935,7 @@ function startVersionGuard(){
 // 开发者模式状态
 api("/api/dev/status").then(function(r){
   DEV_UNLOCKED = !!r.unlocked;
-  if(DEV_UNLOCKED) renderMenu();
+  if(DEV_UNLOCKED){ renderMenu(); if(page === "dev" && lastRenderedPage === "dev") render(); }
 }).catch(function(){});
 
 bindDevUnlock();
@@ -15800,13 +15994,30 @@ try { gridFitMode = localStorage.getItem('micam.grid.fit') || 'contain'; } catch
 
 function gridLoad(){
   if(gridSelected !== null) return gridSelected;
-  var out = [];
-  try { out = JSON.parse(localStorage.getItem(gridKey()) || 'null') || []; } catch(e){}
-  gridSelected = out;
-  return out;
+  var out = null;
+  try {
+    out = JSON.parse(localStorage.getItem(gridKey()));
+    if(!Array.isArray(out)){
+      // Old selections were names. Resolve each occurrence to a distinct camera.
+      var legacy = JSON.parse(localStorage.getItem('micam.grid.selected'));
+      if(Array.isArray(legacy) && devices.length){
+        out = [];
+        legacy.forEach(function(name){
+          var match = devices.find(function(d){ return d.name === name && out.indexOf(d.did) < 0; });
+          if(match) out.push(match.did);
+        });
+        if(out.length || !legacy.length){
+          gridSelected = out;
+          gridSave();
+        }
+      }
+    }
+  } catch(e){}
+  gridSelected = Array.isArray(out) ? out : [];
+  return gridSelected;
 }
 
-function gridKey(){ return 'micam.grid.selected'; }
+function gridKey(){ return 'micam.grid.selected.v2'; }
 
 function gridSave(){
   try { localStorage.setItem(gridKey(), JSON.stringify(gridSelected || [])); } catch(e){}
@@ -15834,19 +16045,17 @@ function gotoRecordingsByName(name){
 }
 
 // 热力图叠加层
-var _heatCanvases = {};
-
-function toggleGridHeatmap(tile, did, name){
+function toggleGridHeatmap(tile, did){
   var existing = tile.querySelector('.gtile-heat-canvas');
   if(existing){
     existing.remove();
-    delete _heatCanvases[name];
     var btn = tile.querySelector('[data-gheat]');
     if(btn) btn.style.color = '';
     return;
   }
   api('/api/events/heatmap?did=' + encodeURIComponent(did) + '&days=30')
     .then(function(d){
+      if(!tile.isConnected || tile.querySelector('.gtile-heat-canvas')) return;
       if(!d.cells || !d.cells.length){ toast('该摄像头暂无热力数据（需要AI识别到目标才有检测框）', 'warn'); return; }
       var canvas = document.createElement('canvas');
       canvas.className = 'gtile-heat-canvas';
@@ -15855,7 +16064,6 @@ function toggleGridHeatmap(tile, did, name){
       canvas.style.cssText = 'position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none;z-index:5;opacity:.75;border-radius:inherit;';
       tile.style.position = 'relative';
       tile.appendChild(canvas);
-      _heatCanvases[name] = canvas;
       var ctx = canvas.getContext('2d');
       var cols = d.cols || 20, rows = d.rows || 20;
       var maxCnt = 1;
@@ -15904,22 +16112,31 @@ function gridIcon(type){
 }
 
 function renderGrid(c){
+  stopGrid();
+  gridLifetime = new AbortController();
+  var lifetime = gridLifetime.signal;
   c.innerHTML = '<div class="page__inner page__inner--grid">' + loading('正在接入摄像头画面…') + '</div>';
 
-  loadDevices().then(function(){
+  loadDevices().then(function(st){
+    if(lifetime.aborted || !c.isConnected) return;
+    if(st.error){ c.innerHTML = errorCard(new Error(st.error), function(){ renderGrid(c); }); return; }
+    if(st.needLogin){ c.innerHTML = empty('camera','请先在账号页登录','登录后再选择监控机位',''); return; }
     var all = devices || [];
-    var sel = gridLoad().slice();
-
-    // 清理已不存在的设备
-    var before = sel.length;
-    sel = sel.filter(function(n){ return all.some(function(d){ return d.name === n; }); });
-    if(sel.length !== before){ gridSelected = sel; gridSave(); }
-
-    // 首次进入：自动加所有在线设备（最多4台），免得看到空白
-    if(gridSelected.length === 0 && !localStorage.getItem('micam.grid.inited')){
-      sel = all.filter(function(d){ return d.isOnline; }).slice(0, 4).map(function(d){ return d.name; });
-      gridSelected = sel; gridSave();
-      try { localStorage.setItem('micam.grid.inited', '1'); } catch(e){}
+    onlineSummary(all.filter(function(d){return d.isOnline;}).length,all.length);
+    if(!all.length){
+      c.innerHTML = empty('camera','暂无摄像头','请在设备页检查摄像头连接','');
+      return;
+    }
+    // Keep saved devices when the service only returns part of the roster.
+    var sel = gridLoad().filter(function(id){ return all.some(function(d){ return d.did === id; }); });
+    var firstVisit = true;
+    try { firstVisit = !localStorage.getItem('micam.grid.inited'); } catch(e){}
+    if(gridSelected.length === 0 && firstVisit){
+      sel = all.filter(function(d){ return d.isOnline; }).slice(0,4).map(function(d){ return d.did; });
+      if(sel.length){
+        gridSelected = sel; gridSave();
+        try { localStorage.setItem('micam.grid.inited','1'); } catch(e){}
+      }
     }
 
     // 智能自适应网格计算
@@ -15936,17 +16153,17 @@ function renderGrid(c){
     }
 
     var shown = sel.map(function(n){
-      return all.filter(function(d){ return d.name === n; })[0];
+      return all.filter(function(d){ return d.did === n; })[0];
     }).filter(Boolean).slice(0, effLayout);
 
-    if(!gridFocus || !shown.some(function(d){ return d.name === gridFocus; })){
-      gridFocus = shown.length ? shown[0].name : '';
+    if(!gridFocus || !shown.some(function(d){ return d.did === gridFocus; })){
+      gridFocus = shown.length ? shown[0].did : '';
     }
 
     // 单个监控画面 Tile
     function tile(d){
       var nm = d.alias || d.name;
-      var foc = d.name === gridFocus;
+      var foc = d.did === gridFocus;
       var on = d.isOnline;
       var info = gridInfoMode !== 'none';
       var posterUrl = apiUrl('/api/live/thumb?did=' + encodeURIComponent(d.did) + '&w=640&t=' + Date.now());
@@ -15993,7 +16210,7 @@ function renderGrid(c){
         return ((d.alias||'') + ' ' + (d.aliasEn||'') + ' ' + d.name).toLowerCase().indexOf(q) >= 0;
       });
       var items = list.map(function(d){
-        var added = (gridSelected||[]).indexOf(d.name) >= 0;
+        var added = (gridSelected||[]).indexOf(d.did) >= 0;
         var nm = d.alias || d.name;
         var en = d.aliasEn || '';
         var thumb = apiUrl('/api/live/thumb?did=' + encodeURIComponent(d.did) + '&w=320');
@@ -16005,7 +16222,7 @@ function renderGrid(c){
           +   '<span class="gd-item__status"><span class="status-dot ' + (d.isOnline?'is-online':'is-offline') + '"></span>'
           +     (d.isOnline ? '在线' : '离线') + '</span>'
           + '</span>'
-          + '<button class="gd-item__btn' + (added ? ' is-del' : '') + '" data-gtoggle="' + esc(d.name) + '">'
+          + '<button class="gd-item__btn' + (added ? ' is-del' : '') + '" data-gtoggle="' + esc(d.did) + '">'
           +   (added ? '移除' : '添加') + '</button>'
           + '</div>';
       }).join('');
@@ -16077,7 +16294,7 @@ function renderGrid(c){
                 }).join('')
       +       '</select></label>'
       +     '<button class="grid-bar__btn grid-bar__btn--primary' + (gridDrawerOpen ? ' is-active' : '') + '" id="gToggleDrawer">'
-      +       icon('camera', 14) + '<span>管理机位 (' + (gridSelected||[]).length + '/' + all.length + ')</span>'
+      +       icon('camera', 14) + '<span>管理机位 (' + sel.length + '/' + all.length + ')</span>'
       +     '</button>'
       +     '<button class="grid-bar__btn" id="gFullscreen" title="铺满全屏">'
       +       icon('maximize', 14) + '<span>全屏</span>'
@@ -16098,7 +16315,7 @@ function renderGrid(c){
       +   '<aside class="grid-drawer' + (gridDrawerOpen ? ' is-open' : '') + '" id="gdDrawer">'
       +     '<div class="grid-drawer__head">'
       +       '<div class="grid-drawer__title">机位与设备管理</div>'
-      +       '<div class="grid-drawer__count">已选 ' + (gridSelected||[]).length + ' / 共 ' + all.length + ' 台</div>'
+      +       '<div class="grid-drawer__count">已选 ' + sel.length + ' / 共 ' + all.length + ' 台</div>'
       +       '<button class="grid-drawer__close" id="gDrawerClose" title="收起">✕</button>'
       +     '</div>'
       +     '<div class="grid-drawer__search">'
@@ -16165,42 +16382,41 @@ function renderGrid(c){
       gridPatrolTimer = setInterval(function(){
         if(shown.length < 2) return;
         var i = -1;
-        shown.forEach(function(d, k){ if(d.name === gridFocus) i = k; });
+        shown.forEach(function(d, k){ if(d.did === gridFocus) i = k; });
         var next = shown[(i + 1) % shown.length];
-        gridFocus = next.name;
+        gridFocus = next.did;
         Array.prototype.forEach.call(c.querySelectorAll('.gtile'), function(el){
-          el.classList.toggle('is-focus', el.dataset.dev === gridFocus);
+          el.classList.toggle('is-focus', el.dataset.did === gridFocus);
         });
       }, 12000);
     }
     setPatrol(gridPatrol);
 
     // ---- 聚焦 ----
-    function setFocus(name){
-      gridFocus = name;
+    function setFocus(id){
+      gridFocus = id;
       Array.prototype.forEach.call(c.querySelectorAll('.gtile'), function(el){
-        el.classList.toggle('is-focus', el.dataset.dev === name);
+        el.classList.toggle('is-focus', el.dataset.did === id);
       });
     }
 
     // ---- 机位卡片事件绑定 ----
     Array.prototype.forEach.call(c.querySelectorAll('.gtile[data-dev]'), function(el){
-      var name = el.dataset.dev;
       var did = el.dataset.did;
       el.onclick = function(ev){
         if(ev.target.closest('[data-gmax]')){ gotoLive(did); return; }
-        if(ev.target.closest('[data-greplay]')){ gotoRecordingsByName(name); return; }
-        if(ev.target.closest('[data-gheat]')){ toggleGridHeatmap(el, did, name); return; }
+        if(ev.target.closest('[data-greplay]')){ gotoReplay(did); return; }
+        if(ev.target.closest('[data-gheat]')){ toggleGridHeatmap(el, did); return; }
         if(ev.target.closest('[data-gdel]')){
           var sel2 = gridLoad().slice();
-          var i = sel2.indexOf(name);
+          var i = sel2.indexOf(did);
           if(i >= 0){ sel2.splice(i, 1); }
           gridSelected = sel2; gridSave();
           stopGrid();
           renderGrid(c);
           return;
         }
-        setFocus(name);
+        setFocus(did);
       };
       el.ondblclick = function(){ gotoLive(did); };
     });
@@ -16273,7 +16489,7 @@ function renderGrid(c){
     // 全部上墙 / 全部清空
     var btnAddAll = document.getElementById('gAddAll');
     if(btnAddAll) btnAddAll.onclick = function(){
-      gridSelected = all.map(function(d){ return d.name; });
+      gridSelected = all.map(function(d){ return d.did; });
       gridSave();
       stopGrid();
       renderGrid(c);
@@ -16291,14 +16507,14 @@ function renderGrid(c){
       Array.prototype.forEach.call(document.querySelectorAll('[data-gtoggle]'), function(b){
         b.onclick = function(e){
           e.stopPropagation();
-          var name = this.dataset.gtoggle;
+          var id = this.dataset.gtoggle;
           var sel2 = gridLoad().slice();
-          var i = sel2.indexOf(name);
+          var i = sel2.indexOf(id);
           if(i >= 0){
             sel2.splice(i, 1);
             toast('已移出监控墙');
           } else {
-            sel2.push(name);
+            sel2.push(id);
             toast('已加入监控墙', 'ok');
           }
           gridSelected = sel2;
@@ -16363,17 +16579,7 @@ function renderGrid(c){
       if(btn) btn.innerHTML = document.fullscreenElement
         ? (icon('minimize', 14) + '<span>退出全屏</span>')
         : (icon('maximize', 14) + '<span>全屏</span>');
-    });
-
-    // 轮询新事件并在机位上打角标
-    var _gridPollTimer = setInterval(function(){
-      if(page !== 'grid'){ clearInterval(_gridPollTimer); return; }
-      api('/api/events?limit=10').then(function(d){
-        var evs = d.events || d || [];
-        if(!Array.isArray(evs)) return;
-      }).catch(function(){});
-    }, 12000);
-    gridTimers.push(_gridPollTimer);
+    }, {signal:lifetime});
 
   }).catch(function(err){
     c.innerHTML = '<div class="page__inner page__inner--grid">' + errorCard(err, function(){ renderGrid(c); }) + '</div>';
@@ -16558,6 +16764,7 @@ function paintTimeline24(c){
   var box = document.getElementById('pbTimeline24');
   if(!box) return;
 
+  var timelineID = box._timeline = (box._timeline||0)+1;
   var curDate = recState.date || (recState.dates.length ? recState.dates[0].date : localDate());
   var list = (recState.files || []).filter(function(f){
     return (!recState.dev || f.dev === recState.dev || f.name.indexOf(recState.dev) >= 0 || (f.device && f.device === recState.dev)) &&
@@ -16636,7 +16843,17 @@ function paintTimeline24(c){
   // 4. 异步加载并渲染事件标记
   function renderEvents(evList){
     var evBox = document.getElementById('pbT24Events');
-    if(!evBox) return;
+    if(!evBox || !box.isConnected || box._timeline !== timelineID) return;
+    evList = (evList||[]).filter(function(e){return !recState.dev || e.device===recState.dev || devices.some(function(d){return d.did===e.did && d.name===recState.dev;});});
+    var moments=c.querySelector('#pbMoments');
+    if(moments){
+      moments.innerHTML=evList.map(function(e,i){
+        var meta=EVENT_META[e.type]||EVENT_META.motion;
+        return '<button class="moment" data-moment="'+i+'">'+(e.thumb?'<img loading="lazy" alt="" src="'+apiUrl('/api/events/thumb?f='+encodeURIComponent(e.thumb))+'">':icon(meta.ic,19))
+        +'<span><time>'+esc((e.time||'').slice(11,19))+'</time><b>'+esc(e.aiTitle||e.desc||meta.desc)+'</b><small>'+esc(e.device||'')+'</small></span></button>';
+      }).join('') || '<div class="moment-empty">当天暂无事件记录</div>';
+      moments.onclick=function(e){var btn=e.target.closest('[data-moment]'); if(btn) evBox.children[Number(btn.dataset.moment)].click();};
+    }
     var EV_MAP = {
       person: 'pb-t24__ev--person',
       vehicle: 'pb-t24__ev--vehicle',
@@ -16679,19 +16896,7 @@ function paintTimeline24(c){
           break;
         }
       }
-      if(!match && list.length){
-        var minD = 86400;
-        for(var j = 0; j < list.length; j++){
-          var item = list[j];
-          if(evDev && item.dev && item.dev !== evDev) continue;
-          var isec = timeToSec(item.startTime);
-          if(isec >= evSec && (isec - evSec) < minD){
-            minD = isec - evSec;
-            match = item;
-            off = 0;
-          }
-        }
-      }
+      if(!match) toast('该事件没有对应录像','warn');
       if(match){
         recState.file = match.name;
         highlightActiveFile(match.name, match.dev);
@@ -16707,16 +16912,17 @@ function paintTimeline24(c){
     };
   }
 
-  // 4. 事件标记带缓存（跨天查询 7 天数据在内存中瞬时命中）
-  if(recState.allEvents){
-    var matchedEv = (recState.allEvents || []).filter(function(e){ return String(e.time||'').slice(0,10) === curDate; });
-    renderEvents(matchedEv);
+  var daysAgo = Math.max(0, Math.round((Date.parse(localDate()) - Date.parse(curDate))/86400000));
+  var moments=c.querySelector('#pbMoments');
+  if(moments) moments.textContent='正在读取事件…';
+  if(daysAgo > 365){
+    if(moments) moments.textContent='仅支持检索近一年事件';
   } else {
-    api('/api/events?days=7&limit=1000').then(function(r){
-      recState.allEvents = r.events || [];
-      var matchedEv = recState.allEvents.filter(function(e){ return String(e.time||'').slice(0,10) === curDate; });
-      renderEvents(matchedEv);
-    }).catch(function(){});
+    api('/api/events?date='+encodeURIComponent(curDate)+'&days='+(daysAgo+1)+'&limit=1000').then(function(r){
+      renderEvents((r.events||[]).filter(function(e){return (e.time||'').slice(0,10)===curDate;}));
+    }).catch(function(){
+      if(moments && box._timeline===timelineID) moments.textContent='事件暂不可用';
+    });
   }
 
   // 5. 绑定鼠标悬停、流畅拖拽寻道 (Scrubbing) 与点击定位
@@ -17044,12 +17250,8 @@ function _tnApi(path){
 // apiPath 计算接口前缀（飞牛网关下路径会被重写）
 function apiPath(path){
   // 复用 app 的逻辑：如果页面在 /app/micam/ 下，接口也在那里
-  var base = '';
-  try {
-    var p = location.pathname;
-    var i = p.indexOf('/app/micam');
-    if(i >= 0) base = '/app/micam';
-  } catch(e){}
+  var p=location.pathname.replace(/\/index\.html$/, '').replace(/\/$/, '');
+  var base=/\/app\/[^/]+$/.test(p)?p:'';
   return base + path;
 }
 
@@ -17103,6 +17305,7 @@ function bindThemeToggle(){
 }
 
 function initTopNav(){
+  document.getElementById('btnNotify').onclick = function(){ window.dispatchEvent(new CustomEvent('micam:events',{detail:''})); };
   try { bindThemeToggle(); } catch(e){ console.error('bindThemeToggle 失败', e); }
   try { bindUserMenu(); } catch(e){ console.error('bindUserMenu 失败', e); }
   try { bindGlobalSearch(); } catch(e){ console.error('bindGlobalSearch 失败', e); }
@@ -17150,7 +17353,7 @@ function loadTopNavHome(){
            || own[0] || hs[0];
 
     _tnHome.homes = hs;
-    _tnHome.current = _tnHomeLabel(cur);
+    _tnHome.current = hs.length > 1 ? '全部家庭' : _tnHomeLabel(cur);
 
     var el = document.getElementById('userName');
     if(el) el.textContent = _tnHome.current;
@@ -17176,8 +17379,7 @@ function bindUserMenu(){
     menu.className = 'usermenu';
     menu.id = 'userMenu';
 
-    var devCount = 0;
-    try { devCount = (document.querySelectorAll('.tabnav').length ? 0 : 0); } catch(e2){}
+    var canOpenDev = !!document.querySelector('.tabnav[data-k="dev"]');
 
     menu.innerHTML = ''
       + '<div class="usermenu__head">'
@@ -17188,22 +17390,18 @@ function bindUserMenu(){
       +   '</div>'
       + '</div>'
       + (hs.length > 1
-          ? '<div class="usermenu__label">家庭</div>'
+          ? '<div class="usermenu__label">已关联家庭 · 设备合并显示</div>'
             + hs.map(function(h){
-                var label = _tnHomeLabel(h);
-                var on = (label === _tnHome.current);
-                return '<button class="usermenu__item' + (on ? ' is-on' : '') + '" data-tn-home="' + _tnEsc(h.id) + '">'
-                  + _tnIcon(on ? 'check' : 'home', 14)
-                  + '<span>' + _tnEsc(label) + '</span>'
-                  + (h.shared ? '<em>共享</em>' : '')
-                  + '</button>';
+                return '<div class="usermenu__item">' + _tnIcon('home',14)
+                  + '<span>' + _tnEsc(_tnHomeLabel(h)) + '</span>'
+                  + (h.shared ? '<em>共享</em>' : '') + '</div>';
               }).join('')
           : '')
       + '<div class="usermenu__sep"></div>'
       + '<button class="usermenu__item" data-tn-go="accounts">' + _tnIcon('user',14) + '<span>账号管理</span></button>'
       + '<button class="usermenu__item" data-tn-go="settings">' + _tnIcon('settings',14) + '<span>设置</span></button>'
       + '<button class="usermenu__item" data-tn-go="events">' + _tnIcon('bell',14) + '<span>事件中心</span></button>'
-      + '<button class="usermenu__item" data-tn-go="dev">' + _tnIcon('code',14) + '<span>开发者</span></button>';
+      + (canOpenDev ? '<button class="usermenu__item" data-tn-go="dev">' + _tnIcon('code',14) + '<span>开发者</span></button>' : '');
 
     document.body.appendChild(menu);
     var r = btn.getBoundingClientRect();
@@ -17216,30 +17414,6 @@ function bindUserMenu(){
         menu.remove();
       };
     });
-    Array.prototype.forEach.call(menu.querySelectorAll('[data-tn-home]'), function(el){
-      el.onclick = function(){
-        var id = this.dataset.tnHome;
-        var h = (_tnHome.homes || []).filter(function(x){ return String(x.id) === String(id); })[0];
-        if(h){
-          _tnHome.current = _tnHomeLabel(h);
-          var el2 = document.getElementById('userName');
-          if(el2) el2.textContent = _tnHome.current;
-          try { localStorage.setItem('micam.home', JSON.stringify({ id: id, name: _tnHome.current })); } catch(e3){}
-          var t = document.getElementById('tnToast');
-          if(!t){
-            t = document.createElement('div');
-            t.id = 'tnToast';
-            t.className = 'tn-toast';
-            document.body.appendChild(t);
-          }
-          t.textContent = '已切换到「' + _tnHome.current + '」（设备列表暂未按家庭过滤）';
-          t.classList.add('is-on');
-          setTimeout(function(){ t.classList.remove('is-on'); }, 2600);
-        }
-        menu.remove();
-      };
-    });
-
     setTimeout(function(){
       document.addEventListener('click', function close(ev){
         if(!menu.contains(ev.target)){ menu.remove(); document.removeEventListener('click', close); }
@@ -17258,9 +17432,10 @@ function bindGlobalSearch(){
     if(ev.key !== 'Enter') return;
     var q = this.value.trim();
     if(!q) return;
-    // 交给事件页：先把关键字写进 sessionStorage，再切页
-    try { sessionStorage.setItem('micam.search', q); } catch(e){}
-    _tnGoto('events');
+    if(ev.isComposing) return;
+    window.dispatchEvent(new CustomEvent('micam:events',{detail:q}));
+    this.value = '';
+    this.blur();
   };
 
   // 快捷键提示 + ⌘K / Ctrl+K 聚焦（用户反馈第 8 条）。

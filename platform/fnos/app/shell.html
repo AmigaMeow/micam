@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark light">
+<meta name="micam-web" content="0.41.45">
 <title>MiCam - 智能监控中心</title>
 <!-- 内联 SVG favicon（data URI）：
      浏览器默认会请求 /favicon.ico 并得到 404（控制台报错）。
@@ -12,7 +13,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="MiCam">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2312171e'/%3E%3Cg fill='none' stroke='%233b82f6' stroke-width='2' stroke-linejoin='round'%3E%3Crect x='8.5' y='11' width='15' height='11' rx='2.5'/%3E%3Cpath d='M12 11l1.4-2.2h5.2L20 11'/%3E%3Ccircle cx='16' cy='16.5' r='3.2'/%3E%3C/g%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230e211a'/%3E%3Cg fill='none' stroke='%23e5c997' stroke-width='2' stroke-linejoin='round'%3E%3Crect x='8.5' y='11' width='15' height='11' rx='2.5'/%3E%3Cpath d='M12 11l1.4-2.2h5.2L20 11'/%3E%3Ccircle cx='16' cy='16.5' r='3.2'/%3E%3C/g%3E%3C/svg%3E">
 <!-- 样式内联：飞牛网关会剥前缀，相对路径不可靠（详见 build/assemble-web.js）-->
 <style>
 <!--INLINE_CSS-->
@@ -26,21 +27,30 @@
 <div class="app app--top">
 
   <header class="topnav">
-    <div class="topnav__brand">
-      <svg class="topnav__logo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3Z"/>
-        <circle cx="12" cy="13" r="3"/>
+  <button class="fab-menu" id="btnMenu" type="button" aria-label="菜单" aria-controls="menu" aria-expanded="false" style="display:none">
+    <svg class="icon" aria-hidden="true"><use href="#i-menu"/></svg>
+  </button>
+    <button type="button" class="topnav__brand" aria-label="MiCam 首页">
+      <svg class="topnav__logo" viewBox="0 0 44 44" aria-hidden="true">
+        <defs><linearGradient id="brass" x2=".9" y2="1"><stop stop-color="#fff1c5"/><stop offset=".55" stop-color="#dfc18c"/><stop offset="1" stop-color="#ad8753"/></linearGradient>
+        <path id="blade" d="M4.68 12A20 20 0 0 1 22 2L29 17.96H15Z"/></defs>
+        <g fill="url(#brass)" stroke="#11261b" stroke-width="1.1" stroke-linejoin="round">
+          <use href="#blade" transform="rotate(0 22 22)"/><use href="#blade" transform="rotate(60 22 22)"/><use href="#blade" transform="rotate(120 22 22)"/><use href="#blade" transform="rotate(180 22 22)"/><use href="#blade" transform="rotate(240 22 22)"/><use href="#blade" transform="rotate(300 22 22)"/>
+        </g>
+        <circle cx="22" cy="22" r="7" fill="#0b1e16"/><circle cx="20" cy="20" r="1.6" fill="#fff3ce"/>
       </svg>
       <span class="topnav__name">MiCam</span>
-    </div>
+    </button>
 
     <nav class="topnav__menu" id="menu" aria-label="主导航"></nav>
 
+    <div class="desk-title" id="deskTitle"></div>
     <div class="topnav__right">
+      <span id="deskCount"></span><time id="deskTime"></time>
       <div class="topnav__search">
         <div class="search">
           <svg class="icon icon-sm" aria-hidden="true"><use href="#i-search"/></svg>
-          <input class="input" id="globalSearch" type="search" placeholder="搜索摄像头、事件或人员…" autocomplete="off">
+          <input class="input" id="globalSearch" aria-label="搜索近 30 天事件" type="search" placeholder="搜索近 30 天事件…" autocomplete="off">
         </div>
       </div>
 
@@ -63,12 +73,9 @@
 
   <main class="page" id="content" role="main"></main>
 
-  <button class="fab-menu" id="btnMenu" type="button" aria-label="菜单" style="display:none">
-    <svg class="icon" aria-hidden="true"><use href="#i-menu"/></svg>
-  </button>
 </div>
 
-<div class="mask" id="siderMask" style="display:none"></div>
+<div class="mask" id="siderMask" aria-hidden="true"></div>
 <div class="toast-wrap" id="toastWrap"></div>
 
 <script>

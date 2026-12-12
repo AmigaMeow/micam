@@ -183,9 +183,10 @@ func (s *Store) appendLocked(ev Event) error {
 
 // Query 查询事件（时间倒序）。
 type Query struct {
-	Days  int    // 最近几天（0 = 今天）
-	Did   string // 设备过滤
-	Type  string // 类型过滤
+	Date  time.Time // When set, read this single recording day.
+	Days  int       // 最近几天（0 = 今天）
+	Did   string    // 设备过滤
+	Type  string    // 类型过滤
 	Limit int
 }
 
@@ -204,6 +205,10 @@ func (s *Store) Query(q Query) []Event {
 
 	var out []Event
 	now := time.Now()
+	if !q.Date.IsZero() {
+		now = q.Date
+		days = 1
+	}
 	for i := 0; i < days && (noLimit || len(out) < q.Limit); i++ {
 		day := now.AddDate(0, 0, -i).Format("2006-01-02")
 		evs := s.readDayLocked(day)

@@ -47,6 +47,7 @@ const CSS_FILES = [
   'assets/css/base.css',
   'assets/css/components.css',
   'assets/css/pages.css',
+  'assets/css/finish.css',
 ];
 
 const shell = fs.readFileSync(SKEL, 'utf8');
@@ -61,9 +62,9 @@ for (const f of CSS_FILES) {
 }
 
 let out = shell
-  .replace('<!--SPRITE-->', sprite)
-  .replace('<!--APP_JS-->', js)
-  .replace('<!--INLINE_CSS-->', css);
+  .replace('<!--SPRITE-->', () => sprite)
+  .replace('<!--APP_JS-->', () => js)
+  .replace('<!--INLINE_CSS-->', () => css);
 
 // 注入构建时间戳，便于确认浏览器加载的是哪一版
 const stamp = new Date().toISOString().replace('T',' ').slice(0,19);
